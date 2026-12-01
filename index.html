@@ -16,7 +16,7 @@
   var LS = window.localStorage;
   var rawSet = Storage.prototype.setItem, rawRemove = Storage.prototype.removeItem;
   // Claves que son de cada equipo (no se comparten)
-  var LOCALES = { wms_search_hist:1, wms_plano_vista:1, wms_base:1, wms_scan_modo:1, wms_scan_ubic:1 };
+  var LOCALES = { wms_search_hist:1, wms_plano_vista:1, wms_base:1, wms_scan_modo:1, wms_scan_ubic:1, wms_usuario:1, wms_stock_vista:1 };
   function sincroniza(k){ return (k.indexOf('wms_')===0 || k.indexOf('grupos_')===0) && !LOCALES[k] && k.indexOf('wms_sync_')!==0; }
 
   // ¿Estamos en el servidor local? (pedido sincrónico, antes de que arranque el WMS)
@@ -842,7 +842,7 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
   <h1>WMS Depósito</h1>
   <span id="sug-activa-badge" style="font-size:10px;background:#ff9500;color:#fff;padding:3px 8px;border-radius:10px;font-weight:600;white-space:nowrap">⚠️ Stock Bajo</span>
   <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">
-    <span class="tag" id="fechahoy" onclick="toggleUpdate()"></span>
+    <span style="display:flex;gap:4px;align-items:center"><span class="tag" id="wms-user-chip" onclick="wmsElegirUsuario()" style="cursor:pointer;background:#2c2c2e">👤</span><span class="tag" id="fechahoy" onclick="toggleUpdate()"></span></span>
     <span id="ultima-actualizacion" style="font-size:9px;color:#a0a0a5;cursor:pointer" onclick="toggleUpdate()"></span>
     <button onclick="resetDataStock()" title="Resetear stock al Excel base" style="background:none;border:none;color:#a0a0a5;font-size:11px;cursor:pointer;padding:2px 4px" title="Reset stock">↺</button>
   </div>
@@ -860,31 +860,31 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
     <button class="tab-more-btn" id="tab-more-btn" onclick="toggleTabMore()">▾ Más</button>
   </div>
   <div class="tab-bar-row2" id="tab-bar-row2">
-    <div class="tab-row2-group">🦺 Checklist y seguridad</div>
-    <div class="tab-row2-item" id="row2tab-checklist" onclick="switchTab('checklist',this)">🚛 Checklist</div>
-    <div class="tab-row2-item" id="row2tab-hys" onclick="switchTab('hys',this)">🦺 Higiene y Seguridad</div>
-
-    <div class="tab-row2-group">📍 Ubicación y racks</div>
-    <div class="tab-row2-item" id="row2tab-nave" onclick="switchTab('nave',this)">🏭 Nave</div>
-    <div class="tab-row2-item" id="row2tab-rot" onclick="switchTab('rot',this)">🔥 Rotación</div>
-    <div class="tab-row2-item" id="row2tab-termometro" onclick="switchTab('termometro',this)">🌡️ Termómetro</div>
-    <div class="tab-row2-item" id="row2tab-punteras" onclick="switchTab('punteras',this)" style="display:none">🔚 Punteras</div>
-    <div class="tab-row2-item" onclick="verMigracionPunteras()" title="Listado de lo que estaba en punteras y a qué bloque se mandó">🔚 Ex-punteras</div>
-
-    <div class="tab-row2-group">🔢 Control de stock</div>
-    <div class="tab-row2-item" id="row2tab-inv" onclick="switchTab('inv',this)">🔢 Inventario</div>
-    <div class="tab-row2-item" id="row2tab-dif" onclick="switchTab('dif',this)">📊 Diferencias</div>
+    <div class="tab-row2-group">📦 Mover</div>
     <div class="tab-row2-item" id="row2tab-repo" onclick="switchTab('repo',this)">🔄 Reposición</div>
 
-    <div class="tab-row2-group">👥 Equipo</div>
-    <div class="tab-row2-item" id="row2tab-grupos" onclick="switchTab('grupos',this)">👥 Grupos</div>
+    <div class="tab-row2-group">📍 Ubicar</div>
+    <div class="tab-row2-item" id="row2tab-nave" onclick="switchTab('nave',this)">🏭 Nave</div>
+    <div class="tab-row2-item" id="row2tab-rot" onclick="switchTab('rot',this)">🔥 Rotación</div>
+
+    <div class="tab-row2-group">🔍 Controlar</div>
+    <div class="tab-row2-item" id="row2tab-inv" onclick="switchTab('inv',this)">🔢 Inventario</div>
+    <div class="tab-row2-item" id="row2tab-dif" onclick="switchTab('dif',this)">📊 Diferencias</div>
     <div class="tab-row2-item" id="row2tab-dot" onclick="switchTab('dot',this)">📅 DOTs</div>
+    <div class="tab-row2-item" id="row2tab-errores" onclick="switchTab('errores',this)">❗ Registro de errores</div>
+    <div class="tab-row2-item" id="row2tab-dash" onclick="switchTab('dash',this)">📊 Dashboard</div>
+    <div class="tab-row2-item" id="row2tab-termometro" onclick="switchTab('termometro',this)">🌡️ Termómetro</div>
+
+    <div class="tab-row2-group">👥 Gente y equipo</div>
+    <div class="tab-row2-item" id="row2tab-grupos" onclick="switchTab('grupos',this)">👥 Grupos</div>
+    <div class="tab-row2-item" id="row2tab-checklist" onclick="switchTab('checklist',this)">🚛 Checklist</div>
+    <div class="tab-row2-item" id="row2tab-hys" onclick="switchTab('hys',this)">🦺 Higiene y Seguridad</div>
     <div class="tab-row2-item" id="row2tab-viaticos" onclick="switchTab('viaticos',this)">🧾 Viáticos</div>
     <div class="tab-row2-item" id="row2tab-chasis" onclick="switchTab('chasis',this)">🚛 Chasis</div>
 
-    <div class="tab-row2-group">📊 Gestión</div>
-    <div class="tab-row2-item" id="row2tab-dash" onclick="switchTab('dash',this)">📊 Dashboard</div>
+    <div class="tab-row2-group">⚙️ Sistema</div>
     <div class="tab-row2-item" id="row2tab-base" onclick="wmsBaseModal()">💾 Archivo base</div>
+    <div class="tab-row2-item" id="row2tab-registro" onclick="wmsVerRegistro()">📜 Registro de cambios</div>
     <div class="tab-row2-item" id="row2tab-pensa" onclick="switchTab('pensa',this)">🧠 Pensamiento</div>
   </div>
 </div>
@@ -898,17 +898,8 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
     <div class="home-date" id="home-date"></div>
   </div>
 
-  <div class="home-section-title" style="margin-top:12px">Operaciones diarias</div>
+  <div class="home-section-title" style="margin-top:12px">📦 Mover</div>
   <div class="home-grid" style="grid-template-columns:repeat(3,1fr)">
-
-    <button class="home-btn accent-blue" onclick="goHome('stock')">
-      <div class="home-btn-icon">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="3" y="8" width="22" height="16" rx="2" fill="#0071e3" opacity=".15"/><rect x="3" y="8" width="22" height="16" rx="2" stroke="#0071e3" stroke-width="1.8"/><path d="M9 8V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2" stroke="#0071e3" stroke-width="1.8" stroke-linecap="round"/><path d="M9 14h10M9 18h6" stroke="#0071e3" stroke-width="1.5" stroke-linecap="round"/></svg>
-      </div>
-      <div class="home-btn-label">Stock</div>
-      <div class="home-btn-sub">Consulta</div>
-    </button>
-
     <button class="home-btn accent-orange" onclick="goHome('pedidos')">
       <div class="home-btn-icon">
         <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="5" y="3" width="18" height="22" rx="2" fill="#ff9500" opacity=".15"/><rect x="5" y="3" width="18" height="22" rx="2" stroke="#ff9500" stroke-width="1.8"/><path d="M9 9h10M9 13h10M9 17h6" stroke="#ff9500" stroke-width="1.5" stroke-linecap="round"/><circle cx="21" cy="21" r="4" fill="#ff9500"/><path d="M19.5 21l1 1 2-2" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -916,7 +907,6 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
       <div class="home-btn-label">Pedidos</div>
       <div class="home-btn-sub">Despacho</div>
     </button>
-
     <button class="home-btn accent-green" onclick="goHome('cydesc')">
       <div class="home-btn-icon">
         <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="2" y="13" width="18" height="10" rx="2" fill="#34c759" opacity=".15"/><rect x="2" y="13" width="18" height="10" rx="2" stroke="#34c759" stroke-width="1.8"/><path d="M20 17h3.5l2.5 3v3H20v-6Z" fill="#34c759" opacity=".15" stroke="#34c759" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8" cy="24" r="2" fill="#34c759"/><circle cx="20" cy="24" r="2" fill="#34c759"/><path d="M6 13V8a2 2 0 0 1 2-2h8l4 4v3" stroke="#34c759" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -924,36 +914,11 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
       <div class="home-btn-label">Carga / Desc.</div>
       <div class="home-btn-sub">Movimientos</div>
     </button>
-
-    <button class="home-btn accent-orange" onclick="goHome('mapa')">
-      <div class="home-btn-icon">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="3" y="5" width="5" height="18" rx="1" fill="#ff9500" opacity=".2" stroke="#ff9500" stroke-width="1.6"/><rect x="11" y="5" width="5" height="18" rx="1" fill="#ff9500" opacity=".2" stroke="#ff9500" stroke-width="1.6"/><rect x="19" y="5" width="5" height="18" rx="1" fill="#ff9500" opacity=".2" stroke="#ff9500" stroke-width="1.6"/><path d="M3 10h22M3 16h22" stroke="#ff9500" stroke-width="1.2" stroke-dasharray="2 2"/></svg>
-      </div>
-      <div class="home-btn-label">Mapa Racks</div>
-      <div class="home-btn-sub">448 posiciones</div>
+    <button class="home-btn accent-blue" onclick="goHomeTab('scan')">
+      <div class="home-btn-icon" style="font-size:24px">📷</div>
+      <div class="home-btn-label">Escanear</div>
+      <div class="home-btn-sub">Carga · stock · descarga</div>
     </button>
-
-    <button class="home-btn accent-gray" onclick="goHome('nave')">
-      <div class="home-btn-icon">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><path d="M2 22 L14 6 L26 22 Z" fill="#86868b" opacity=".15" stroke="#86868b" stroke-width="1.8" stroke-linejoin="round"/><rect x="8" y="14" width="4" height="8" rx="1" fill="#86868b" opacity=".4"/><rect x="16" y="14" width="4" height="8" rx="1" fill="#86868b" opacity=".4"/><path d="M2 22h24" stroke="#86868b" stroke-width="1.8" stroke-linecap="round"/></svg>
-      </div>
-      <div class="home-btn-label">Nave</div>
-      <div class="home-btn-sub">10 bloques</div>
-    </button>
-
-    <button class="home-btn accent-purple" onclick="goHome('rot')">
-      <div class="home-btn-icon">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><path d="M6 20 C6 20 8 10 14 10 C20 10 22 20 22 20" stroke="#af52de" stroke-width="1.8" stroke-linecap="round" fill="none"/><circle cx="14" cy="10" r="3" fill="#af52de" opacity=".2" stroke="#af52de" stroke-width="1.6"/><path d="M5 16l1 4 4-1" stroke="#af52de" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M23 16l-1 4-4-1" stroke="#af52de" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </div>
-      <div class="home-btn-label">Rotación</div>
-      <div class="home-btn-sub">Remitos + Usos</div>
-    </button>
-
-  </div>
-
-  <div class="home-section-title" style="margin-top:8px">Control & Análisis</div>
-  <div class="home-grid" style="grid-template-columns:repeat(3,1fr)">
-
     <button class="home-btn accent-orange" onclick="goHome('repo')">
       <div class="home-btn-icon">
         <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><circle cx="14" cy="14" r="10" fill="#ff9500" opacity=".12" stroke="#ff9500" stroke-width="1.8"/><path d="M14 9v5l3 3" stroke="#ff9500" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 4.5A10 10 0 0 1 24 14" stroke="#ff9500" stroke-width="1.5" stroke-linecap="round"/><path d="M24 10v4h-4" stroke="#ff9500" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -961,68 +926,37 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
       <div class="home-btn-label">Reposición</div>
       <div class="home-btn-sub">Alertas</div>
     </button>
-
-    <button class="home-btn accent-green" onclick="goHome('dash')">
-      <div class="home-btn-icon">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="3" y="16" width="5" height="8" rx="1" fill="#34c759" opacity=".3" stroke="#34c759" stroke-width="1.6"/><rect x="11" y="11" width="5" height="13" rx="1" fill="#34c759" opacity=".3" stroke="#34c759" stroke-width="1.6"/><rect x="19" y="6" width="5" height="18" rx="1" fill="#34c759" opacity=".3" stroke="#34c759" stroke-width="1.6"/><path d="M3 24h22" stroke="#34c759" stroke-width="1.5" stroke-linecap="round"/></svg>
-      </div>
-      <div class="home-btn-label">Dashboard</div>
-      <div class="home-btn-sub">Resumen</div>
-    </button>
-
-    <button class="home-btn accent-yellow" onclick="goHome('inv')">
-      <div class="home-btn-icon">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="4" y="4" width="20" height="20" rx="2" fill="#ffcc00" opacity=".15" stroke="#c9a000" stroke-width="1.8"/><path d="M9 10h10M9 14h10M9 18h5" stroke="#c9a000" stroke-width="1.5" stroke-linecap="round"/><circle cx="21" cy="19" r="4" fill="#ffcc00" stroke="#c9a000" stroke-width="1.4"/><path d="M19.5 19l1 1 2-2" stroke="#c9a000" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </div>
-      <div class="home-btn-label">Inventario</div>
-      <div class="home-btn-sub">Conteo</div>
-    </button>
-
-    <button class="home-btn accent-red" onclick="goHome('dif')">
-      <div class="home-btn-icon">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><circle cx="14" cy="14" r="10" fill="#d70015" opacity=".1" stroke="#d70015" stroke-width="1.8"/><path d="M14 9v6" stroke="#d70015" stroke-width="2" stroke-linecap="round"/><circle cx="14" cy="19" r="1.2" fill="#d70015"/></svg>
-      </div>
-      <div class="home-btn-label">Diferencias</div>
-      <div class="home-btn-sub">Despachos</div>
-    </button>
-
-    <button class="home-btn accent-teal" onclick="goHome('dot')">
-      <div class="home-btn-icon">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="4" y="5" width="20" height="20" rx="2" fill="#00c7be" opacity=".12" stroke="#00c7be" stroke-width="1.8"/><path d="M4 10h20" stroke="#00c7be" stroke-width="1.5"/><path d="M9 3v4M19 3v4" stroke="#00c7be" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="16" r="1.5" fill="#00c7be"/><circle cx="14" cy="16" r="1.5" fill="#00c7be"/><circle cx="18" cy="16" r="1.5" fill="#00c7be"/><circle cx="10" cy="20" r="1.5" fill="#00c7be"/><circle cx="14" cy="20" r="1.5" fill="#00c7be"/></svg>
-      </div>
-      <div class="home-btn-label">DOTs</div>
-      <div class="home-btn-sub">Elaboración</div>
-    </button>
-
-    <button class="home-btn accent-blue" onclick="goHome('termometro')">
-      <div class="home-btn-icon">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="11" y="5" width="6" height="14" rx="3" fill="#0071e3" opacity=".15" stroke="#0071e3" stroke-width="1.8"/><circle cx="14" cy="20" r="4" fill="#0071e3" opacity=".2" stroke="#0071e3" stroke-width="1.8"/><rect x="13" y="10" width="2" height="8" rx="1" fill="#0071e3"/></svg>
-      </div>
-      <div class="home-btn-label">Termómetro</div>
-      <div class="home-btn-sub">Análisis</div>
-    </button>
-
   </div>
-
-  <div class="home-section-title" style="margin-top:8px">RRHH & Herramientas</div>
+<div class="home-section-title" style="margin-top:8px">📍 Ubicar</div>
   <div class="home-grid" style="grid-template-columns:repeat(3,1fr)">
-
-    <button class="home-btn accent-purple" onclick="goHome('grupos')">
+    <button class="home-btn accent-blue" onclick="goHome('stock')">
       <div class="home-btn-icon">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><circle cx="10" cy="10" r="4" fill="#af52de" opacity=".2" stroke="#af52de" stroke-width="1.6"/><circle cx="20" cy="10" r="3" fill="#af52de" opacity=".2" stroke="#af52de" stroke-width="1.4"/><path d="M3 23c0-4 3-6 7-6s7 2 7 6" stroke="#af52de" stroke-width="1.6" stroke-linecap="round"/><path d="M20 17c2.5.5 5 2 5 6" stroke="#af52de" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="3" y="8" width="22" height="16" rx="2" fill="#0071e3" opacity=".15"/><rect x="3" y="8" width="22" height="16" rx="2" stroke="#0071e3" stroke-width="1.8"/><path d="M9 8V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2" stroke="#0071e3" stroke-width="1.8" stroke-linecap="round"/><path d="M9 14h10M9 18h6" stroke="#0071e3" stroke-width="1.5" stroke-linecap="round"/></svg>
       </div>
-      <div class="home-btn-label">Grupos</div>
-      <div class="home-btn-sub">Asistencia</div>
+      <div class="home-btn-label">Stock</div>
+      <div class="home-btn-sub">Consulta</div>
     </button>
-
-    <button class="home-btn accent-purple" onclick="goHome('prod')">
+    <button class="home-btn accent-orange" onclick="goHome('mapa')">
       <div class="home-btn-icon">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><path d="M4 20 L9 13 L14 16 L20 8 L24 12" stroke="#af52de" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="24" cy="12" r="2" fill="#af52de"/><path d="M4 24h20" stroke="#af52de" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="3" y="5" width="5" height="18" rx="1" fill="#ff9500" opacity=".2" stroke="#ff9500" stroke-width="1.6"/><rect x="11" y="5" width="5" height="18" rx="1" fill="#ff9500" opacity=".2" stroke="#ff9500" stroke-width="1.6"/><rect x="19" y="5" width="5" height="18" rx="1" fill="#ff9500" opacity=".2" stroke="#ff9500" stroke-width="1.6"/><path d="M3 10h22M3 16h22" stroke="#ff9500" stroke-width="1.2" stroke-dasharray="2 2"/></svg>
       </div>
-      <div class="home-btn-label">Productividad</div>
-      <div class="home-btn-sub">Movimientos</div>
+      <div class="home-btn-label">Mapa Racks</div>
+      <div class="home-btn-sub">448 posiciones</div>
     </button>
-
+    <button class="home-btn accent-gray" onclick="goHome('nave')">
+      <div class="home-btn-icon">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><path d="M2 22 L14 6 L26 22 Z" fill="#86868b" opacity=".15" stroke="#86868b" stroke-width="1.8" stroke-linejoin="round"/><rect x="8" y="14" width="4" height="8" rx="1" fill="#86868b" opacity=".4"/><rect x="16" y="14" width="4" height="8" rx="1" fill="#86868b" opacity=".4"/><path d="M2 22h24" stroke="#86868b" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </div>
+      <div class="home-btn-label">Nave</div>
+      <div class="home-btn-sub">8 bloques</div>
+    </button>
+    <button class="home-btn accent-purple" onclick="goHome('rot')">
+      <div class="home-btn-icon">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><path d="M6 20 C6 20 8 10 14 10 C20 10 22 20 22 20" stroke="#af52de" stroke-width="1.8" stroke-linecap="round" fill="none"/><circle cx="14" cy="10" r="3" fill="#af52de" opacity=".2" stroke="#af52de" stroke-width="1.6"/><path d="M5 16l1 4 4-1" stroke="#af52de" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M23 16l-1 4-4-1" stroke="#af52de" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div class="home-btn-label">Rotación</div>
+      <div class="home-btn-sub">Remitos + Usos</div>
+    </button>
     <button class="home-btn accent-teal" onclick="goHome('pall')">
       <div class="home-btn-icon">
         <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="5" y="14" width="18" height="4" rx="1" fill="#00c7be" opacity=".2" stroke="#00c7be" stroke-width="1.6"/><rect x="8" y="8" width="5" height="6" rx="1" fill="#00c7be" opacity=".2" stroke="#00c7be" stroke-width="1.4"/><rect x="15" y="8" width="5" height="6" rx="1" fill="#00c7be" opacity=".2" stroke="#00c7be" stroke-width="1.4"/><path d="M7 18v4M14 18v4M21 18v4" stroke="#00c7be" stroke-width="1.5" stroke-linecap="round"/></svg>
@@ -1030,8 +964,88 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
       <div class="home-btn-label">Palletizado</div>
       <div class="home-btn-sub">Capacidad</div>
     </button>
-
   </div>
+<div class="home-section-title" style="margin-top:8px">🔍 Controlar</div>
+  <div class="home-grid" style="grid-template-columns:repeat(3,1fr)">
+    <button class="home-btn accent-red" onclick="goHome('dif')">
+      <div class="home-btn-icon">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><circle cx="14" cy="14" r="10" fill="#d70015" opacity=".1" stroke="#d70015" stroke-width="1.8"/><path d="M14 9v6" stroke="#d70015" stroke-width="2" stroke-linecap="round"/><circle cx="14" cy="19" r="1.2" fill="#d70015"/></svg>
+      </div>
+      <div class="home-btn-label">Diferencias</div>
+      <div class="home-btn-sub">Despachos</div>
+    </button>
+    <button class="home-btn accent-yellow" onclick="goHome('inv')">
+      <div class="home-btn-icon">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="4" y="4" width="20" height="20" rx="2" fill="#ffcc00" opacity=".15" stroke="#c9a000" stroke-width="1.8"/><path d="M9 10h10M9 14h10M9 18h5" stroke="#c9a000" stroke-width="1.5" stroke-linecap="round"/><circle cx="21" cy="19" r="4" fill="#ffcc00" stroke="#c9a000" stroke-width="1.4"/><path d="M19.5 19l1 1 2-2" stroke="#c9a000" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div class="home-btn-label">Inventario</div>
+      <div class="home-btn-sub">Conteo</div>
+    </button>
+    <button class="home-btn accent-teal" onclick="goHome('dot')">
+      <div class="home-btn-icon">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="4" y="5" width="20" height="20" rx="2" fill="#00c7be" opacity=".12" stroke="#00c7be" stroke-width="1.8"/><path d="M4 10h20" stroke="#00c7be" stroke-width="1.5"/><path d="M9 3v4M19 3v4" stroke="#00c7be" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="16" r="1.5" fill="#00c7be"/><circle cx="14" cy="16" r="1.5" fill="#00c7be"/><circle cx="18" cy="16" r="1.5" fill="#00c7be"/><circle cx="10" cy="20" r="1.5" fill="#00c7be"/><circle cx="14" cy="20" r="1.5" fill="#00c7be"/></svg>
+      </div>
+      <div class="home-btn-label">DOTs</div>
+      <div class="home-btn-sub">Elaboración</div>
+    </button>
+    <button class="home-btn accent-red" onclick="goHomeTab('errores')">
+      <div class="home-btn-icon" style="font-size:24px">❗</div>
+      <div class="home-btn-label">Errores</div>
+      <div class="home-btn-sub">Registro de pedidos</div>
+    </button>
+    <button class="home-btn accent-green" onclick="goHome('dash')">
+      <div class="home-btn-icon">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="3" y="16" width="5" height="8" rx="1" fill="#34c759" opacity=".3" stroke="#34c759" stroke-width="1.6"/><rect x="11" y="11" width="5" height="13" rx="1" fill="#34c759" opacity=".3" stroke="#34c759" stroke-width="1.6"/><rect x="19" y="6" width="5" height="18" rx="1" fill="#34c759" opacity=".3" stroke="#34c759" stroke-width="1.6"/><path d="M3 24h22" stroke="#34c759" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </div>
+      <div class="home-btn-label">Dashboard</div>
+      <div class="home-btn-sub">Resumen</div>
+    </button>
+    <button class="home-btn accent-blue" onclick="goHome('termometro')">
+      <div class="home-btn-icon">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="11" y="5" width="6" height="14" rx="3" fill="#0071e3" opacity=".15" stroke="#0071e3" stroke-width="1.8"/><circle cx="14" cy="20" r="4" fill="#0071e3" opacity=".2" stroke="#0071e3" stroke-width="1.8"/><rect x="13" y="10" width="2" height="8" rx="1" fill="#0071e3"/></svg>
+      </div>
+      <div class="home-btn-label">Termómetro</div>
+      <div class="home-btn-sub">Análisis</div>
+    </button>
+  </div>
+<div class="home-section-title" style="margin-top:8px">👥 Gente y equipo</div>
+  <div class="home-grid" style="grid-template-columns:repeat(3,1fr)">
+    <button class="home-btn accent-purple" onclick="goHome('grupos')">
+      <div class="home-btn-icon">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><circle cx="10" cy="10" r="4" fill="#af52de" opacity=".2" stroke="#af52de" stroke-width="1.6"/><circle cx="20" cy="10" r="3" fill="#af52de" opacity=".2" stroke="#af52de" stroke-width="1.4"/><path d="M3 23c0-4 3-6 7-6s7 2 7 6" stroke="#af52de" stroke-width="1.6" stroke-linecap="round"/><path d="M20 17c2.5.5 5 2 5 6" stroke="#af52de" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </div>
+      <div class="home-btn-label">Grupos</div>
+      <div class="home-btn-sub">Asistencia</div>
+    </button>
+    <button class="home-btn accent-purple" onclick="goHome('prod')">
+      <div class="home-btn-icon">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><path d="M4 20 L9 13 L14 16 L20 8 L24 12" stroke="#af52de" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="24" cy="12" r="2" fill="#af52de"/><path d="M4 24h20" stroke="#af52de" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </div>
+      <div class="home-btn-label">Productividad</div>
+      <div class="home-btn-sub">Movimientos</div>
+    </button>
+    <button class="home-btn accent-gray" onclick="goHomeTab('checklist')">
+      <div class="home-btn-icon" style="font-size:24px">🚛</div>
+      <div class="home-btn-label">Checklist</div>
+      <div class="home-btn-sub">Máquinas y camiones</div>
+    </button>
+    <button class="home-btn accent-gray" onclick="goHomeTab('hys')">
+      <div class="home-btn-icon" style="font-size:24px">🦺</div>
+      <div class="home-btn-label">Higiene y Seg.</div>
+      <div class="home-btn-sub">Registro e informe</div>
+    </button>
+    <button class="home-btn accent-gray" onclick="goHomeTab('viaticos')">
+      <div class="home-btn-icon" style="font-size:24px">🧾</div>
+      <div class="home-btn-label">Viáticos</div>
+      <div class="home-btn-sub">Rendiciones</div>
+    </button>
+    <button class="home-btn accent-gray" onclick="goHomeTab('chasis')">
+      <div class="home-btn-icon" style="font-size:24px">🚚</div>
+      <div class="home-btn-label">Chasis</div>
+      <div class="home-btn-sub">Viajes y rendición</div>
+    </button>
+  </div>
+  <div class="home-grid" style="grid-template-columns:1fr;margin-top:8px">
     <button class="home-btn accent-gray" onclick="toggleUpdate()">
       <div class="home-btn-icon">⬆️</div>
       <div class="home-btn-label">Actualizar</div>
@@ -1046,6 +1060,10 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
     <input type="file" id="file-input" accept=".xlsx,.xls" onchange="handleFile(this.files[0])">
     <div class="icon">📂</div>
     <p>Actualizar <strong>todo</strong> (Palletizados)<br><span style="font-size:11px">Halp Rot+Pallet</span></p>
+  </div>
+  <div class="upload-zone" id="ficha-srv-zone" style="margin-top:8px;border-color:#0071e3;display:none" onclick="fichaSrvCargar()">
+    <div class="icon">🖥️</div>
+    <p>Traer la <strong>ficha de pila del servidor</strong><br><span style="font-size:11px" id="ficha-srv-info">la más nueva de la carpeta "ficha"</span></p>
   </div>
   <div class="upload-zone" style="margin-top:8px;border-color:#34c759" onclick="document.getElementById('stock-input').click()">
     <input type="file" id="stock-input" accept=".xlsx,.xls" onchange="handleStockUpdate(this.files[0])">
@@ -1726,6 +1744,9 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
 
 
 <!-- DOTs -->
+<div class="view" id="view-errores">
+  <div id="err-body" style="max-width:1200px;margin:0 auto;padding:12px"></div>
+</div>
 <div class="view" id="view-dot">
   <div class="dot-wrap">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
@@ -2050,6 +2071,267 @@ function wmsBaseModal(){
   bg.querySelector('#wb-cerrar').onclick = function(){ bg.remove(); };
   bg.addEventListener('click', function(e){ if(e.target===bg) bg.remove(); });
 }
+
+
+
+// ═══ REGISTRO DE ERRORES (preparación / despacho) ═══════════════════════════
+// Carga manual: artículo, cantidad, fecha de viaje, cliente, preparador, controlador, estado.
+// Histórico: no se borra nada solo; se filtra por estado, fechas y texto.
+function errGet(){ try{ return JSON.parse(localStorage.getItem('wms_errores')||'[]'); }catch(e){ return []; } }
+function errSave(L){ localStorage.setItem('wms_errores', JSON.stringify(L)); }
+var _errF = {estado:'Pendiente', q:'', desde:'', hasta:''}, _errEdit = null;
+function errHoy(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function errFecha(iso){ if(!iso) return ''; var p=String(iso).split('-'); return p.length===3 ? p[2]+'/'+p[1]+'/'+p[0] : iso; }
+function errEsc(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function errArtTxt(art){ var r=(typeof DATA!=='undefined')?DATA.find(function(d){ return String(d.art)===String(art).trim(); }):null; return r ? (r.med+' · '+(r.diseno||'')+' · '+(r.prov||'')) : ''; }
+function errArtPreview(){ var a=document.getElementById('err-art'), o=document.getElementById('err-art-info'); if(!a||!o) return; var t=a.value.trim()?errArtTxt(a.value):''; o.textContent = t || (a.value.trim()?'⚠️ no está en el stock (se guarda igual)':''); o.style.color = t?'#1d1d1f':'#a95450'; }
+function errNombres(){ var set={};
+  try{ getPersonalBase().forEach(function(p){ if(p&&p.nombre) set[p.nombre]=1; }); }catch(e){}
+  errGet().forEach(function(x){ if(x.prep) set[x.prep]=1; if(x.ctrl) set[x.ctrl]=1; });
+  return Object.keys(set).sort(); }
+function errClientes(){ var set={}; errGet().forEach(function(x){ if(x.cliente) set[x.cliente]=1; }); return Object.keys(set).sort(); }
+function renderErrores(){
+  var el=document.getElementById('err-body'); if(!el) return;
+  var L=errGet(), e=_errEdit?L.find(function(x){ return x.id===_errEdit; }):null;
+  var inp='padding:9px 10px;border:1px solid #d2d2d7;border-radius:8px;font-size:14px;width:100%;box-sizing:border-box;background:#fff';
+  var lab=function(t,h){ return '<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#6e6e73;font-weight:600">'+t+h+'</label>'; };
+  var v=function(k,def){ return errEsc(e?e[k]:(def||'')); };
+  var h='<div style="background:#fff;border:1px solid #e5e5ea;border-radius:14px;padding:14px;margin-bottom:12px">'+
+    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><b style="font-size:16px">❗ '+(e?'Editar error':'Registrar error')+'</b>'+(e?'<button onclick="_errEdit=null;renderErrores()" style="margin-left:auto;padding:5px 10px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer;font-size:12px">Cancelar edición</button>':'')+'</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">'+
+    lab('Artículo','<input id="err-art" style="'+inp+'" value="'+v('art')+'" oninput="errArtPreview()" placeholder="código" inputmode="numeric">')+
+    lab('Cantidad','<input id="err-cant" type="number" style="'+inp+'" value="'+v('cant')+'" placeholder="0">')+
+    lab('Fecha de viaje','<input id="err-fecha" type="date" style="'+inp+'" value="'+v('fecha',errHoy())+'">')+
+    lab('Cliente','<input id="err-cli" list="err-cli-l" style="'+inp+'" value="'+v('cliente')+'" placeholder="cliente">')+
+    lab('Preparador','<input id="err-prep" list="err-nom-l" style="'+inp+'" value="'+v('prep')+'" placeholder="quién preparó">')+
+    lab('Controlador','<input id="err-ctrl" list="err-nom-l" style="'+inp+'" value="'+v('ctrl')+'" placeholder="quién controló">')+
+    lab('Estado','<select id="err-est" style="'+inp+'"><option'+((!e||e.estado==='Pendiente')?' selected':'')+'>Pendiente</option><option'+(e&&e.estado==='Resuelto'?' selected':'')+'>Resuelto</option></select>')+
+    '</div>'+
+    '<div style="display:flex;gap:10px;align-items:flex-end;margin-top:10px;flex-wrap:wrap"><div style="flex:1;min-width:220px">'+lab('Observación (opcional)','<input id="err-obs" style="'+inp+'" value="'+v('obs')+'" placeholder="qué pasó: faltó, sobró, medida cambiada…">')+'</div>'+
+    '<div id="err-art-info" style="flex:1;min-width:200px;font-size:12px;padding-bottom:10px"></div>'+
+    '<button onclick="errGuardar()" style="padding:11px 26px;border:none;border-radius:10px;background:#0071e3;color:#fff;font-weight:700;font-size:14px;cursor:pointer">'+(e?'💾 Guardar cambios':'＋ Registrar')+'</button></div>'+
+    '<datalist id="err-nom-l">'+errNombres().map(function(n){ return '<option value="'+errEsc(n)+'">'; }).join('')+'</datalist>'+
+    '<datalist id="err-cli-l">'+errClientes().map(function(n){ return '<option value="'+errEsc(n)+'">'; }).join('')+'</datalist></div>';
+  // filtros
+  var F=_errF, q=F.q.toLowerCase();
+  var base=L.filter(function(x){ return (!F.desde||x.fecha>=F.desde)&&(!F.hasta||x.fecha<=F.hasta)&&(!q||[x.art,x.med,x.diseno,x.cliente,x.prep,x.ctrl,x.obs].join(' ').toLowerCase().indexOf(q)>=0); });
+  var nP=base.filter(function(x){ return x.estado!=='Resuelto'; }).length, nR=base.length-nP;
+  var rows=base.filter(function(x){ return F.estado==='Todos' || (F.estado==='Resuelto' ? x.estado==='Resuelto' : x.estado!=='Resuelto'); })
+    .sort(function(a,b){ return String(b.fecha).localeCompare(String(a.fecha)) || b.ts-a.ts; });
+  var un=rows.reduce(function(t,x){ return t+Math.abs(+x.cant||0); },0);
+  var porPrep={}; rows.forEach(function(x){ var k=x.prep||'(sin dato)'; porPrep[k]=(porPrep[k]||0)+1; });
+  var chip=function(k,t,n){ var on=F.estado===k; return '<button onclick="_errF.estado=\''+k+'\';renderErrores()" style="padding:6px 12px;border-radius:16px;border:1px solid '+(on?'#1d1d1f':'#d2d2d7')+';background:'+(on?'#1d1d1f':'#fff')+';color:'+(on?'#fff':'#1d1d1f')+';font-size:12px;font-weight:600;cursor:pointer">'+t+' · '+n+'</button>'; };
+  var fi='padding:6px 9px;border:1px solid #d2d2d7;border-radius:8px;font-size:12px;background:#fff';
+  h+='<div style="background:#fff;border:1px solid #e5e5ea;border-radius:14px;padding:12px">'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">'+chip('Pendiente','Pendientes',nP)+chip('Resuelto','Resueltos',nR)+chip('Todos','Todos',base.length)+
+    '<input placeholder="Buscar art., cliente, persona…" value="'+errEsc(F.q)+'" oninput="_errF.q=this.value;clearTimeout(window._errT);window._errT=setTimeout(renderErrores,250)" style="'+fi+';flex:1;min-width:180px">'+
+    '<span style="font-size:11px;color:#86868b">Viaje del</span><input type="date" value="'+F.desde+'" onchange="_errF.desde=this.value;renderErrores()" style="'+fi+'"><span style="font-size:11px;color:#86868b">al</span><input type="date" value="'+F.hasta+'" onchange="_errF.hasta=this.value;renderErrores()" style="'+fi+'">'+
+    '<button onclick="errExcel()" style="'+fi+';cursor:pointer;font-weight:600">📥 Excel</button></div>'+
+    '<div style="font-size:12px;color:#6e6e73;margin-bottom:8px"><b style="color:#1d1d1f">'+rows.length+'</b> errores · <b style="color:#1d1d1f">'+un.toLocaleString('es-AR')+'</b> unidades'+
+    (rows.length?' · por preparador: '+Object.keys(porPrep).sort(function(a,b){ return porPrep[b]-porPrep[a]; }).slice(0,6).map(function(k){ return errEsc(k)+' <b style="color:#1d1d1f">'+porPrep[k]+'</b>'; }).join(' · '):'')+'</div>';
+  if(!rows.length){ h+='<div style="padding:24px;text-align:center;color:#86868b">'+(L.length?'No hay errores con estos filtros.':'Todavía no hay errores registrados.')+'</div></div>'; el.innerHTML=h; errArtPreview(); return; }
+  var th=function(t,r){ return '<th style="padding:7px 8px;text-align:'+(r?'right':'left')+';white-space:nowrap">'+t+'</th>'; };
+  h+='<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr style="background:#f5f5f7;color:#6e6e73;font-size:11px;text-transform:uppercase">'+
+    th('Viaje')+th('Art.')+th('Medida / diseño')+th('Cant.',1)+th('Cliente')+th('Preparador')+th('Controlador')+th('Observación')+th('Estado')+th('')+'</tr></thead><tbody>'+
+    rows.slice(0,500).map(function(x,i){ var res=x.estado==='Resuelto';
+      return '<tr style="border-top:1px solid #f0f0f0;'+(i%2?'background:#fafafa':'')+'"><td style="padding:6px 8px;white-space:nowrap">'+errFecha(x.fecha)+'</td><td style="padding:6px 8px;font-weight:700">'+errEsc(x.art)+'</td>'+
+        '<td style="padding:6px 8px;white-space:nowrap">'+errEsc(x.med||'')+' <span style="color:#86868b">'+errEsc(x.diseno||'')+'</span></td><td style="padding:6px 8px;text-align:right;font-weight:700">'+errEsc(x.cant)+'</td>'+
+        '<td style="padding:6px 8px">'+errEsc(x.cliente)+'</td><td style="padding:6px 8px">'+errEsc(x.prep)+'</td><td style="padding:6px 8px">'+errEsc(x.ctrl)+'</td><td style="padding:6px 8px;color:#6e6e73;max-width:240px">'+errEsc(x.obs||'')+'</td>'+
+        '<td style="padding:6px 8px;white-space:nowrap"><button onclick="errEstado(\''+x.id+'\')" title="Cambiar estado" style="padding:3px 10px;border-radius:12px;border:none;cursor:pointer;font-size:11.5px;font-weight:700;background:'+(res?'#e8f3ea;color:#3f7d55':'#fbeeed;color:#a95450')+'">'+(res?'✓ Resuelto':'● Pendiente')+'</button>'+
+        (res&&x.resTs?'<div style="font-size:10px;color:#86868b;margin-top:2px">'+new Date(x.resTs).toLocaleDateString('es-AR')+(x.resU?' · '+errEsc(x.resU):'')+'</div>':'')+'</td>'+
+        '<td style="padding:6px 8px;white-space:nowrap"><button onclick="_errEdit=\''+x.id+'\';renderErrores();window.scrollTo({top:0,behavior:\'smooth\'})" title="Editar" style="border:none;background:none;cursor:pointer;font-size:14px">✎</button><button onclick="errBorrar(\''+x.id+'\')" title="Borrar" style="border:none;background:none;cursor:pointer;font-size:14px">🗑</button></td></tr>'; }).join('')+
+    '</tbody></table></div>'+(rows.length>500?'<div style="font-size:11px;color:#86868b;margin-top:6px">Se muestran los 500 más recientes · filtrá por fechas o bajá el Excel</div>':'')+'</div>';
+  el.innerHTML=h; errArtPreview();
+}
+function errGuardar(){
+  var g=function(id){ var el=document.getElementById(id); return el?el.value.trim():''; };
+  var art=g('err-art'), cant=g('err-cant'), fecha=g('err-fecha');
+  if(!art){ showToast('⚠️ Falta el artículo'); return; }
+  if(cant===''||isNaN(+cant)||+cant===0){ showToast('⚠️ Falta la cantidad'); return; }
+  if(!fecha){ showToast('⚠️ Falta la fecha de viaje'); return; }
+  var r=(typeof DATA!=='undefined')?DATA.find(function(d){ return String(d.art)===art; }):null;
+  var L=errGet(), est=g('err-est')||'Pendiente', u=(typeof wmsUsuario==='function'?wmsUsuario():'');
+  var dat={art:art, med:r?r.med:'', diseno:r?(r.diseno||''):'', cant:+cant, fecha:fecha, cliente:g('err-cli'), prep:g('err-prep'), ctrl:g('err-ctrl'), obs:g('err-obs'), estado:est};
+  if(_errEdit){ var x=L.find(function(y){ return y.id===_errEdit; }); if(x){ var antes=x.estado; Object.assign(x,dat); x.mod=Date.now(); if(est==='Resuelto'&&antes!=='Resuelto'){ x.resTs=Date.now(); x.resU=u; } if(est!=='Resuelto'){ delete x.resTs; delete x.resU; } } if(typeof auditCtx==='function') auditCtx('Editó un error','Art. '+art); _errEdit=null; }
+  else { var n=Object.assign({id:'er'+Date.now().toString(36)+Math.random().toString(36).slice(2,5), ts:Date.now(), u:u}, dat); if(est==='Resuelto'){ n.resTs=Date.now(); n.resU=u; } L.push(n); if(typeof auditCtx==='function') auditCtx('Registró un error','Art. '+art+' × '+cant+(dat.cliente?' · '+dat.cliente:'')); }
+  errSave(L); showToast('✅ Error guardado'); renderErrores();
+  setTimeout(function(){ var a=document.getElementById('err-art'); if(a) a.focus(); },50);
+}
+function errEstado(id){
+  var L=errGet(), x=L.find(function(y){ return y.id===id; }); if(!x) return;
+  if(x.estado==='Resuelto'){ x.estado='Pendiente'; delete x.resTs; delete x.resU; }
+  else { x.estado='Resuelto'; x.resTs=Date.now(); x.resU=(typeof wmsUsuario==='function'?wmsUsuario():''); }
+  x.mod=Date.now(); if(typeof auditCtx==='function') auditCtx(x.estado==='Resuelto'?'Resolvió un error':'Reabrió un error','Art. '+x.art);
+  errSave(L); renderErrores();
+}
+function errBorrar(id){
+  var L=errGet(), x=L.find(function(y){ return y.id===id; }); if(!x) return;
+  if(!confirm('¿Borrar el error del art. '+x.art+' ('+errFecha(x.fecha)+')? Se pierde del histórico.')) return;
+  if(typeof auditCtx==='function') auditCtx('Borró un error','Art. '+x.art+' × '+x.cant+' · '+errFecha(x.fecha));
+  errSave(L.filter(function(y){ return y.id!==id; })); renderErrores();
+}
+function errExcel(){
+  try{ var F=_errF, q=F.q.toLowerCase();
+    var rows=errGet().filter(function(x){ return (F.estado==='Todos'||(F.estado==='Resuelto'?x.estado==='Resuelto':x.estado!=='Resuelto'))&&(!F.desde||x.fecha>=F.desde)&&(!F.hasta||x.fecha<=F.hasta)&&(!q||[x.art,x.med,x.diseno,x.cliente,x.prep,x.ctrl,x.obs].join(' ').toLowerCase().indexOf(q)>=0); })
+      .sort(function(a,b){ return String(b.fecha).localeCompare(String(a.fecha)); });
+    var aoa=[['FECHA VIAJE','ARTÍCULO','MEDIDA','DISEÑO','CANTIDAD','CLIENTE','PREPARADOR','CONTROLADOR','OBSERVACIÓN','ESTADO','RESUELTO EL','RESUELTO POR','CARGADO POR']].concat(rows.map(function(x){ return [errFecha(x.fecha),x.art,x.med,x.diseno,x.cant,x.cliente,x.prep,x.ctrl,x.obs||'',x.estado,x.resTs?new Date(x.resTs).toLocaleDateString('es-AR'):'',x.resU||'',x.u||'']; }));
+    var ws=XLSX.utils.aoa_to_sheet(aoa); ws['!cols']=[12,10,16,12,9,22,18,18,32,11,12,14,14].map(function(w){ return {wch:w}; });
+    var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Errores'); XLSX.writeFile(wb,'Registro_errores_'+errHoy()+'.xlsx');
+  }catch(e){ showToast('❌ No se pudo exportar'); }
+}
+// ═══ FICHA DE PILA DESDE EL SERVIDOR ═════════════════════════════════════
+// El servidor mira su carpeta "ficha": si hay un Excel nuevo, avisa y se carga con un toque
+// (mismo proceso que "Actualizar stock desde Excel"). Solo funciona abierto desde el servidor.
+function wmsEnServidor(){ return /^https?:$/.test(location.protocol) && !/github\.io$/i.test(location.hostname); }
+var _fichaSrv = null;
+function fichaSrvChequear(){
+  if(!wmsEnServidor() || typeof __BASE==='undefined' || !__BASE) return;
+  fetch('/api/ficha/info',{cache:'no-store'}).then(function(r){ return r.json(); }).then(function(f){
+    _fichaSrv = f && f.nombre ? f : null;
+    var z=document.getElementById('ficha-srv-zone'); if(z) z.style.display='';
+    var inf=document.getElementById('ficha-srv-info');
+    if(inf) inf.textContent = _fichaSrv ? _fichaSrv.nombre+' · '+new Date(_fichaSrv.mtime).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : 'no hay ningún Excel en '+(f&&f.carpeta||'la carpeta ficha');
+    var ya = +(localStorage.getItem('wms_ficha_srv_cargada')||0);
+    var b=document.getElementById('ficha-srv-aviso');
+    if(_fichaSrv && _fichaSrv.mtime>ya){
+      if(!b){ b=document.createElement('div'); b.id='ficha-srv-aviso';
+        b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:84px;z-index:8000;background:#1d1d1f;color:#fff;border-radius:12px;padding:10px 14px;display:flex;gap:10px;align-items:center;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:92vw';
+        document.body.appendChild(b); }
+      b.innerHTML='📥 Hay una ficha de pila nueva en el servidor: <b>'+_fichaSrv.nombre+'</b>'+
+        '<button onclick="fichaSrvCargar()" style="padding:6px 12px;border:none;border-radius:8px;background:#0071e3;color:#fff;font-weight:700;cursor:pointer">Cargar ahora</button>'+
+        '<button onclick="this.parentNode.remove()" style="padding:6px 10px;border:1px solid #555;border-radius:8px;background:none;color:#ddd;cursor:pointer">Después</button>';
+    } else if(b) b.remove();
+  }).catch(function(){});
+}
+function fichaSrvCargar(){
+  if(!wmsEnServidor()){ showToast('Esto funciona abriendo el WMS desde el servidor'); return; }
+  showToast('⏳ Trayendo la ficha del servidor…');
+  var nombre='ficha.xlsx', mt=_fichaSrv?_fichaSrv.mtime:Date.now();
+  fetch('/api/ficha/archivo',{cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('no hay ficha');
+    var h=r.headers.get('X-Ficha-Nombre'); if(h) nombre=decodeURIComponent(h);
+    return r.blob();
+  }).then(function(bl){
+    var f; try{ f=new File([bl], nombre); }catch(e){ f=bl; f.name=nombre; }
+    auditCtx('Cargó ficha de pila desde el servidor', nombre);
+    handleStockUpdate(f);
+    try{ localStorage.setItem('wms_ficha_srv_cargada', String(mt)); }catch(e){}
+    var b=document.getElementById('ficha-srv-aviso'); if(b) b.remove();
+  }).catch(function(){ showToast('❌ No hay ninguna ficha en la carpeta del servidor'); });
+}
+window.addEventListener('load', function(){ setTimeout(fichaSrvChequear, 2500); setInterval(fichaSrvChequear, 5*60*1000); });
+// ═══ USUARIOS Y REGISTRO DE CAMBIOS ═══════════════════════════════════════
+// Cada PC elige quién la está usando. Cada cambio de datos queda registrado:
+// quién, cuándo, en qué PC, en qué módulo y (si se sabe) sobre qué artículo/posición.
+var AUD_KEYS = { wms_movimientos:'Stock', wms_data_stock:'Stock', wms_asign2:'Mapa Racks', wms_rack_stock:'Mapa Racks',
+  wms_transito:'Carga / descarga / tránsito', wms_cola_pedidos:'Pedidos', wms_dif:'Diferencias', wms_ficha_snap:'Ficha de pila',
+  wms_ubic_nave:'Plano de nave', wms_plano_capacidad:'Plano de nave (armado)', wms_dots:'DOT', wms_inv_v2:'Inventario',
+  wms_base_z:'Archivo base', grupos_hist:'Grupos y asistencia', wms_personal_base:'Personal', wms_kpi_mov:'KPI productividad',
+  wms_kpi_cfg:'KPI (configuración)', wms_repo_pendiente:'Reposición', wms_repo_historial:'Reposición', wms_pall_ajustes:'Palletizado',
+  wms_checklist_registros:'Checklist', wms_errores:'Registro de errores', wms_prep_hist:'Preparación', wms_viajes_chasis:'Chasis' };
+var _audCtx = null, _audPend = {}, _audTmr = null;
+function wmsUsuario(){ try{ return localStorage.getItem('wms_usuario')||''; }catch(e){ return ''; } }
+function wmsEquipo(){ try{ return localStorage.getItem('wms_sync_dev')||localStorage.getItem('wms_equipo')||''; }catch(e){ return ''; } }
+// contexto: lo que el usuario está haciendo (se pega al próximo cambio de datos)
+function auditCtx(acc, det){ _audCtx = {acc:acc, det:det||'', t:Date.now()}; }
+function auditCambio(k){
+  var ctx = (_audCtx && Date.now()-_audCtx.t < 8000) ? _audCtx : null;
+  if(!ctx && performance.now() < 10000) return;   // lo que se acomoda solo al abrir no es un cambio de nadie
+  var key = AUD_KEYS[k] + '|' + (ctx ? ctx.acc+'|'+ctx.det : '');
+  if(!_audPend[key]) _audPend[key] = {mod:AUD_KEYS[k], acc:ctx?ctx.acc:'Modificó datos', det:ctx?ctx.det:''};
+  clearTimeout(_audTmr); _audTmr = setTimeout(auditFlush, 1500);
+}
+function auditar(acc, det, mod){ _audPend[(mod||'')+'|'+acc+'|'+(det||'')] = {mod:mod||'', acc:acc, det:det||''}; clearTimeout(_audTmr); _audTmr = setTimeout(auditFlush, 300); }
+function auditFlush(){
+  var L = Object.values(_audPend); _audPend = {}; if(!L.length) return;
+  var log = []; try{ log = JSON.parse(localStorage.getItem('wms_audit')||'[]'); }catch(e){}
+  var u = wmsUsuario()||'(sin usuario)', eq = wmsEquipo(), ts = new Date().toISOString();
+  L.forEach(function(x){ log.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), ts:ts, u:u, eq:eq, mod:x.mod, acc:x.acc, det:x.det}); });
+  if(log.length > 4000) log = log.slice(log.length-4000);
+  try{ Storage.prototype._wmsSet.call(localStorage, 'wms_audit', JSON.stringify(log)); }catch(e){}
+}
+window.addEventListener('beforeunload', auditFlush);
+function wmsUsuarioChip(){ var el=document.getElementById('wms-user-chip'); if(el) el.textContent='👤 '+(wmsUsuario()||'¿Quién sos?'); }
+function wmsElegirUsuario(obligatorio){
+  var prev = document.getElementById('wms-user-modal'); if(prev) prev.remove();
+  var lista = []; try{ lista = JSON.parse(localStorage.getItem('wms_usuarios')||'[]'); }catch(e){}
+  var bg = document.createElement('div'); bg.id='wms-user-modal';
+  bg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99998;display:flex;align-items:center;justify-content:center;padding:16px';
+  bg.innerHTML='<div style="background:#fff;border-radius:16px;padding:20px;max-width:380px;width:100%">'+
+    '<div style="font-weight:700;font-size:17px">👤 ¿Quién está usando esta PC?</div>'+
+    '<div style="font-size:12px;color:#6e6e73;margin:4px 0 12px">Todo lo que cambies queda registrado con tu nombre. Se pregunta una vez por PC; lo cambiás tocando tu nombre arriba.</div>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">'+lista.map(function(n){ return '<button data-u="'+n.replace(/"/g,'&quot;')+'" style="padding:8px 12px;border:1px solid #d2d2d7;border-radius:10px;background:'+(n===wmsUsuario()?'#1d1d1f;color:#fff':'#fff')+';cursor:pointer;font-size:13px">'+n+'</button>'; }).join('')+'</div>'+
+    '<input id="wms-user-nuevo" placeholder="Tu nombre" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #d2d2d7;border-radius:10px;font-size:14px">'+
+    '<div style="display:flex;gap:8px;margin-top:12px">'+(obligatorio?'':'<button id="wms-user-cancel" style="flex:1;padding:10px;border:1px solid #d2d2d7;border-radius:10px;background:#fff;cursor:pointer">Cancelar</button>')+
+    '<button id="wms-user-ok" style="flex:1;padding:10px;border:none;border-radius:10px;background:#0071e3;color:#fff;font-weight:700;cursor:pointer">Listo</button></div></div>';
+  document.body.appendChild(bg);
+  var fijar = function(n){ n=String(n||'').trim(); if(!n) return;
+    try{ Storage.prototype._wmsSet.call(localStorage,'wms_usuario',n); }catch(e){}
+    if(lista.indexOf(n)<0){ lista.push(n); lista.sort(); try{ localStorage.setItem('wms_usuarios', JSON.stringify(lista)); }catch(e){} }
+    auditar('Empezó a usar el WMS', '', 'Usuario'); bg.remove(); wmsUsuarioChip(); };
+  bg.querySelectorAll('[data-u]').forEach(function(b){ b.onclick=function(){ fijar(b.dataset.u); }; });
+  bg.querySelector('#wms-user-ok').onclick=function(){ fijar(bg.querySelector('#wms-user-nuevo').value); };
+  bg.querySelector('#wms-user-nuevo').onkeydown=function(e){ if(e.key==='Enter') fijar(this.value); };
+  var c=bg.querySelector('#wms-user-cancel'); if(c) c.onclick=function(){ bg.remove(); };
+}
+function wmsVerRegistro(){
+  auditFlush();
+  var log=[]; try{ log=JSON.parse(localStorage.getItem('wms_audit')||'[]'); }catch(e){}
+  log = log.slice().reverse();
+  var usuarios = Array.from(new Set(log.map(function(x){ return x.u; }))).sort(), mods = Array.from(new Set(log.map(function(x){ return x.mod; }).filter(Boolean))).sort();
+  var prev=document.getElementById('wms-reg-modal'); if(prev) prev.remove();
+  var bg=document.createElement('div'); bg.id='wms-reg-modal';
+  bg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:20px;overflow:auto';
+  bg.innerHTML='<div style="background:#fff;border-radius:16px;padding:16px;max-width:1000px;width:100%">'+
+    '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:17px">📜 Registro de cambios</b><span style="font-size:12px;color:#86868b">'+log.length+' registros (se guardan los últimos 4.000)</span>'+
+    '<span style="margin-left:auto;display:flex;gap:6px"><button id="reg-xlsx" style="padding:6px 12px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer">📥 Excel</button><button id="reg-cerrar" style="padding:6px 12px;border:none;border-radius:8px;background:#1d1d1f;color:#fff;cursor:pointer">Cerrar</button></span></div>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><select id="reg-u" style="padding:6px;border:1px solid #d2d2d7;border-radius:8px"><option value="">Todos los usuarios</option>'+usuarios.map(function(u){ return '<option>'+u+'</option>'; }).join('')+'</select>'+
+    '<select id="reg-m" style="padding:6px;border:1px solid #d2d2d7;border-radius:8px"><option value="">Todos los módulos</option>'+mods.map(function(m){ return '<option>'+m+'</option>'; }).join('')+'</select>'+
+    '<input id="reg-q" placeholder="Buscar artículo, posición…" style="flex:1;min-width:160px;padding:6px 10px;border:1px solid #d2d2d7;border-radius:8px"></div><div id="reg-tabla"></div></div>';
+  document.body.appendChild(bg);
+  var filtrados=function(){ var u=bg.querySelector('#reg-u').value, m=bg.querySelector('#reg-m').value, q=bg.querySelector('#reg-q').value.toLowerCase();
+    return log.filter(function(x){ return (!u||x.u===u)&&(!m||x.mod===m)&&(!q||(x.acc+' '+x.det+' '+x.mod).toLowerCase().indexOf(q)>=0); }); };
+  var pintar=function(){ var L=filtrados();
+    bg.querySelector('#reg-tabla').innerHTML='<div style="max-height:65vh;overflow:auto;border:1px solid #e5e5ea;border-radius:10px"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead style="position:sticky;top:0;background:#f5f5f7"><tr>'+
+      ['Fecha y hora','Usuario','Módulo','Qué hizo','Detalle','PC'].map(function(t){ return '<th style="text-align:left;padding:6px 8px">'+t+'</th>'; }).join('')+'</tr></thead><tbody>'+
+      L.slice(0,800).map(function(x,i){ return '<tr style="border-top:1px solid #f0f0f0;'+(i%2?'background:#fafafa':'')+'"><td style="padding:5px 8px;white-space:nowrap">'+new Date(x.ts).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'})+'</td><td style="padding:5px 8px;font-weight:600">'+x.u+'</td><td style="padding:5px 8px">'+(x.mod||'')+'</td><td style="padding:5px 8px">'+x.acc+'</td><td style="padding:5px 8px">'+(x.det||'')+'</td><td style="padding:5px 8px;color:#86868b">'+(x.eq||'')+'</td></tr>'; }).join('')+
+      '</tbody></table></div>'+(L.length>800?'<div style="font-size:11px;color:#86868b;margin-top:4px">Se muestran los últimos 800 · usá los filtros o bajá el Excel</div>':''); };
+  ['#reg-u','#reg-m','#reg-q'].forEach(function(id){ bg.querySelector(id).addEventListener('input',pintar); });
+  bg.querySelector('#reg-cerrar').onclick=function(){ bg.remove(); };
+  bg.querySelector('#reg-xlsx').onclick=function(){ try{ var L=filtrados(); var ws=XLSX.utils.aoa_to_sheet([['FECHA','USUARIO','MÓDULO','QUÉ HIZO','DETALLE','PC']].concat(L.map(function(x){ return [new Date(x.ts).toLocaleString('es-AR'),x.u,x.mod,x.acc,x.det,x.eq]; }))); ws['!cols']=[{wch:20},{wch:16},{wch:22},{wch:30},{wch:40},{wch:14}]; var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Registro'); XLSX.writeFile(wb,'Registro_cambios_'+new Date().toISOString().slice(0,10)+'.xlsx'); }catch(e){ showToast('❌ No se pudo exportar'); } };
+  pintar();
+}
+// Le pone nombre a lo que se está haciendo (se envuelven funciones existentes, sin cambiarlas)
+function auditEnvolver(){
+  var W = function(name, acc, det){ var f = window[name]; if(typeof f!=='function' || f._aud) return;
+    var g = function(){ try{ auditCtx(acc, det ? det.apply(null, arguments) : ''); }catch(e){} return f.apply(this, arguments); }; g._aud = true; window[name] = g; };
+  W('ajustarStockManual','Contó / corrigió stock', function(a){ return 'Art. '+a; });
+  W('guardarUnidades','Cambió unidades en posición', function(){ return typeof currentPosId!=='undefined'&&currentPosId?currentPosId:''; });
+  W('vaciarPosicion','Vació posición', function(){ return typeof currentPosId!=='undefined'&&currentPosId?currentPosId:''; });
+  W('handleFile','Cargó ficha de pila / stock', function(f){ return f&&f.name?f.name:''; });
+  W('wmsBaseLeerArchivo','Cargó archivo base', function(f){ return f&&f.name?f.name:''; });
+  W('wmsImportarTodo','Importó datos (mudanza)', function(f){ return f&&f.name?f.name:''; });
+  W('kpiCargarExcel','Cargó Excel de productividad', function(f){ return f&&f.name?f.name:''; });
+  W('guardarEdicionDiff','Editó una diferencia', function(){ return ''; });
+  W('confirmarDespacho','Confirmó despacho', function(){ return ''; });
+  W('cydConfirmar','Confirmó carga / descarga', function(t){ return t||''; });
+  W('cydConfirmarTransito','Confirmó tránsito', function(){ return ''; });
+  W('cydConfirmarTransitoDesc','Confirmó tránsito de descarga', function(){ return ''; });
+  W('cydConfirmarDesdeTransito','Confirmó desde tránsito', function(id){ return id||''; });
+  W('cydConfirmarSalidaDesdeTransito','Confirmó salida desde tránsito', function(id){ return id||''; });
+  W('confirmarColaPedido','Confirmó pedido de la cola', function(){ return ''; });
+  W('confirmarRepoDiaria','Confirmó reposición', function(){ return ''; });
+  W('confirmarReposicion','Confirmó reposición', function(p){ return p||''; });
+  W('confirmarConteoDiseno','Confirmó conteo de inventario', function(){ return ''; });
+  W('confirmarRecepcionConTiempo','Confirmó recepción', function(){ return ''; });
+  W('resetDataStock','Reseteó el stock al Excel base', function(){ return ''; });
+  W('handleStockUpdate','Actualizó stock desde Excel', function(f){ return f&&f.name?f.name:''; });
+  W('procesarStockPaste','Actualizó stock pegando texto', function(){ return ''; });
+}
+window.addEventListener('load', function(){
+  auditEnvolver(); wmsUsuarioChip();
+  if(typeof __BASE!=='undefined' && __BASE && !wmsUsuario()) setTimeout(function(){ wmsElegirUsuario(true); }, 800);
+});
 if(!__BASE){
   // Sin base: no se guarda NADA en este navegador hasta cargarla (evita que
   // el arranque con datos vacíos deje marcas o listas vacías guardadas).
@@ -2072,8 +2354,11 @@ if(!__BASE){
 } else {
   // Con base: si algo no se puede guardar por falta de espacio, avisar en vez de fallar en silencio
   Storage.prototype.setItem = function(k, v){
-    try{ return Storage.prototype._wmsSet.call(this, k, v); }
+    var prev = null; try{ if(AUD_KEYS[k]) prev = this.getItem(k); }catch(e0){}
+    try{ var r = Storage.prototype._wmsSet.call(this, k, v); }
     catch(e){ if(e && (e.name==='QuotaExceededError' || e.code===22 || e.code===1014)) wmsAvisoLleno(k); throw e; }
+    if(AUD_KEYS[k] && prev !== String(v)) auditCambio(k);
+    return r;
   };
 }
 // Cualquier error inesperado se muestra en pantalla (antes los botones "no hacían nada")
@@ -2556,6 +2841,7 @@ function switchTab(name,btn){
   if(name==='vol') renderVolumen();
   if(name==='grupos') { renderGrupos(); renderGruposHoy(); }
   if(name==='dot') renderDOTs();
+  if(name==='errores') renderErrores();
   if(name==='pall') renderPalletizado();
   if(name==='rot') renderRotacion();
   if(name==='prod') renderProductividad();
@@ -2566,7 +2852,6 @@ function switchTab(name,btn){
   if(name==='pedidos') initPedidos();
   if(name==='cydesc') initCyDesc();
   if(name==='pensa') renderPensamiento();
-  if(name==='punteras') renderPunteras();
   if(name==='checklist') renderChecklist();
   if(name==='hys') renderHys();
   if(name==='viaticos') renderViaticos();
@@ -3448,12 +3733,14 @@ function stkTotalesHTML(rows,X,f){
     it('Cobertura',cob==null?'—':stkCobTxt(cob))+(ped?it('En pedidos',nf(ped),'un.'):'')+
     it('DOT',dotU?nf(dotU)+' un.':'sin cargar', dotU?('más viejo '+dotMin+(dotV?' · <span style="color:#a95450">'+nf(dotV)+' un. con 5 años o más</span>':'')):'')+
     '<span style="margin-left:auto;display:flex;gap:4px"><button data-stkv="tabla" class="sort-btn" onclick="stkSetVista(\'tabla\')">☰ Tabla</button><button data-stkv="tarjetas" class="sort-btn" onclick="stkSetVista(\'tarjetas\')">▦ Tarjetas</button></span></div>';
+  if(f.cob7 || window._stkCob7) h+='<div style="display:flex;align-items:center;gap:8px;background:#f8f0ef;border-radius:8px;padding:6px 10px;font-size:12px;color:#a95450"><b>⚠️ '+nf(f.cob7)+' artículo(s) se terminan en menos de 7 días</b> con su rotación actual'+
+    '<button onclick="window._stkCob7=!window._stkCob7;if(window._stkCob7){sortKey=\'_cob\';sortDir=1;}render()" style="margin-left:auto;font-size:11px;padding:3px 10px;border:1px solid #a95450;border-radius:12px;background:'+(window._stkCob7?'#a95450;color:#fff':'#fff;color:#a95450')+';cursor:pointer">'+(window._stkCob7?'Ver todos':'Ver solo esos')+'</button></div>';
   var cp=chip(porProv,'f-prov',f.fp), cd=chip(porDis,'f-diseno',f.fd), cr=chip(porRod,'f-rod',f.frod);
   if(cp) h+='<div style="display:flex;flex-wrap:wrap;gap:4px"><span style="font-size:11px;color:#86868b;align-self:center;width:72px">Por marca</span>'+cp+'</div>';
   if(cd) h+='<div style="display:flex;flex-wrap:wrap;gap:4px"><span style="font-size:11px;color:#86868b;align-self:center;width:72px">Por diseño</span>'+cd+'</div>';
   if(cr) h+='<div style="display:flex;flex-wrap:wrap;gap:4px"><span style="font-size:11px;color:#86868b;align-self:center;width:72px">Por rodado</span>'+cr+'</div>';
   h+='</div>';
-  setTimeout(stkVistaBtns,0);
+  setTimeout(function(){ stkVistaBtns(); document.querySelectorAll('.sort-btn[data-k]').forEach(function(b){ b.classList.toggle('active', b.dataset.k===sortKey); }); },0);
   return h;
 }
 function stkFiltrar(id,val){ if(id==='f-rod') val=String(val).replace(/^R/,''); var el=document.getElementById(id); if(!el) return; if(![].some.call(el.options,function(o){ return o.value===val; })){ var o=document.createElement('option'); o.value=val; o.textContent=val; el.appendChild(o); } el.value=val; render(); }
@@ -3502,6 +3789,8 @@ function render(){
     return true;
   });
   const _X = stkExtras(rows);
+  const _cob7 = rows.filter(r=>(+r.rot||0)>0 && (+r.stock||0)>0 && _X(r)._cob<7).length;
+  if(window._stkCob7){ rows = rows.filter(r=>(+r.rot||0)>0 && (+r.stock||0)>0 && _X(r)._cob<7); }
   rows.sort((a,b)=>{
     let av=sortKey.charAt(0)==='_'?_X(a)[sortKey]:a[sortKey],bv=sortKey.charAt(0)==='_'?_X(b)[sortKey]:b[sortKey];
     if(av==null)av='';if(bv==null)bv='';
@@ -3511,7 +3800,7 @@ function render(){
   const _mbajo=document.getElementById('m-bajo'); if(_mbajo) _mbajo.textContent=rows.filter(r=>r.cond==='bajo stock').length;
   const _mpall=document.getElementById('m-pall'); if(_mpall) _mpall.textContent=rows.reduce((s,r)=>s+(r.pall||0),0).toLocaleString('es-AR');
   const _mstock=document.getElementById('m-stock'); if(_mstock) _mstock.textContent=rows.reduce((s,r)=>s+(r.stock||0),0).toLocaleString('es-AR');
-  const _clbl=document.getElementById('count-lbl'); if(_clbl) _clbl.innerHTML=stkTotalesHTML(rows,_X,{q:q,fp:fp,fd:fd,frod:frod});
+  const _clbl=document.getElementById('count-lbl'); if(_clbl) _clbl.innerHTML=stkTotalesHTML(rows,_X,{q:q,fp:fp,fd:fd,frod:frod,cob7:_cob7});
   const list=document.getElementById('list');
   if(!rows.length){list.innerHTML='<div class="empty">Sin resultados</div>';return;}
   if(stkVista()==='tabla'){ list.innerHTML=stkTablaHTML(rows,_X); return; }
@@ -3614,39 +3903,8 @@ function renderMapa(){
   renderCobertura();
 }
 
-function renderBloquePuntera(zona){
-  if(!PUNTERAS_ACTIVAS) return '';
-  const punteras = (typeof getPunteras==='function') ? getPunteras() : {};
-  let conAlgo = 0;
-  let html = `<div class="frente-block" id="fb-punt-${zona}" style="border-color:#0071e3">
-    <div class="frente-header" onclick="toggleFrente('punt-${zona}')" style="background:#f0f6ff">
-      <span class="frente-name" style="color:#0071e3">🔚 Puntera ${zona}</span>
-      <span class="frente-stats" id="punt-mapa-stats-${zona}"></span>
-      <span class="frente-arrow">▼</span>
-    </div>
-    <div class="frente-grid"><div class="punt-grid" style="margin:0">`;
-  for(let i=1;i<=PARRILLAS_X_ZONA;i++){
-    const id = 'P'+zona+'-'+i;
-    const items = punteras[id] || [];
-    if(items.length) conAlgo++;
-    const usado = capacidadUsada(items);
-    const pct = CAP_PARRILLA_UNIDADES ? Math.min(100, Math.round((usado/CAP_PARRILLA_UNIDADES)*100)) : (items.length?100:0);
-    html += `<div class="punt-card ${items.length?'':'vacia'}" onclick="irAParrillaDesdeMapa('${id}')">
-      <div class="punt-id">${id}</div>
-      <div class="punt-cant">${items.length} art. · ${usado} un.${CAP_PARRILLA_UNIDADES?'/'+CAP_PARRILLA_UNIDADES:''}</div>
-      <div class="punt-bar"><div class="punt-bar-fill" style="width:${pct}%"></div></div>
-    </div>`;
-  }
-  html += '</div></div></div>';
-  html = html.replace(`id="punt-mapa-stats-${zona}"></span>`, `id="punt-mapa-stats-${zona}">${conAlgo}/${PARRILLAS_X_ZONA} parrillas</span>`);
-  return html;
-}
-
-function irAParrillaDesdeMapa(id){
-  switchTab('punteras', document.getElementById('row2tab-punteras'));
-  _punteraActiva = id;
-  renderPunteras();
-}
+function renderBloquePuntera(zona){ return ''; }
+function irAParrillaDesdeMapa(id){}
 
 function renderCobertura(){
   function getLlanta(med){ try{return parseFloat(med.trim().split(' ').pop())}catch{return 0} }
@@ -5650,37 +5908,8 @@ function migrarPunterasABloques(){
     }
     localStorage.setItem('wms_punteras', '{}');
     localStorage.setItem('wms_punteras_migrado', '1');
-    if(informe.length){ saveDataStock(); setTimeout(verMigracionPunteras, 1500); }
+    if(informe.length){ saveDataStock(); }
   }catch(e){ console.warn('Migración punteras', e); }
-}
-function verMigracionPunteras(){
-  var m; try{ m = JSON.parse(localStorage.getItem('wms_punteras_migracion')||'null'); }catch(e){ m=null; }
-  if(!m || !m.filas || !m.filas.length){ showToast('No había artículos en punteras'); return; }
-  var esc = function(x){ return String(x==null?'':x).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c];}); };
-  var sinB = m.filas.filter(function(f){ return !f.bloque; }).length;
-  var html = '<div id="mig-punt" style="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px" onclick="if(event.target===this)this.remove()">'+
-    '<div style="background:#fff;border-radius:14px;max-width:900px;width:100%;max-height:88vh;display:flex;flex-direction:column;overflow:hidden">'+
-    '<div style="padding:14px 16px;border-bottom:1px solid #e5e5ea"><div style="font-size:15px;font-weight:800">🔚 Punteras dadas de baja — artículos mandados a bloque</div>'+
-    '<div style="font-size:12px;color:#86868b;margin-top:2px">'+m.filas.length+' artículos · '+(sinB?'<b style="color:#d70015">'+sinB+' sin bloque (asignar a mano)</b> · ':'')+'el stock no cambió, solo la ubicación. Movelos físicamente y cargalos en Mapa Racks si van a rack (6S-N1 / 6N-N1).</div></div>'+
-    '<div style="overflow:auto;flex:1"><table style="width:100%;border-collapse:collapse;font-size:12px">'+
-    '<tr style="background:#1d1d1f;color:#fff;position:sticky;top:0"><th style="padding:6px 8px;text-align:left">Art</th><th style="padding:6px 8px;text-align:left">Medida / diseño</th><th style="padding:6px 8px;text-align:left">Estaba en</th><th style="padding:6px 8px;text-align:right">Un.</th><th style="padding:6px 8px;text-align:left">Bloque</th><th style="padding:6px 8px;text-align:left">Nota</th></tr>'+
-    m.filas.map(function(f,i){ return '<tr style="background:'+(f.bloque?(i%2?'#fafafa':'#fff'):'#fff0f0')+'"><td style="padding:5px 8px;font-weight:700">'+esc(f.art)+'</td><td style="padding:5px 8px">'+esc(f.med)+' <span style="color:#86868b">'+esc(f.diseno)+' · '+esc(f.prov)+'</span></td><td style="padding:5px 8px;font-size:11px">'+esc(f.desde)+'</td><td style="padding:5px 8px;text-align:right">'+f.un+'</td><td style="padding:5px 8px;font-weight:700;color:#ff9500">'+(esc(f.bloque)||'—')+'</td><td style="padding:5px 8px;font-size:11px;color:'+(f.bloque?'#86868b':'#d70015')+'">'+esc(f.nota)+'</td></tr>'; }).join('')+
-    '</table></div>'+
-    '<div style="padding:10px 16px;border-top:1px solid #e5e5ea;display:flex;gap:8px;justify-content:flex-end">'+
-    '<button onclick="exportarMigracionPunteras()" style="padding:8px 14px;background:#34c759;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer">📥 Excel</button>'+
-    '<button onclick="document.getElementById(\'mig-punt\').remove()" style="padding:8px 14px;background:#1d1d1f;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer">Cerrar</button></div>'+
-    '</div></div>';
-  var old = document.getElementById('mig-punt'); if(old) old.remove();
-  document.body.insertAdjacentHTML('beforeend', html);
-}
-function exportarMigracionPunteras(){
-  var m; try{ m = JSON.parse(localStorage.getItem('wms_punteras_migracion')||'null'); }catch(e){ m=null; }
-  if(!m || typeof XLSX==='undefined') return;
-  var ws = XLSX.utils.aoa_to_sheet([['ART','MEDIDA','DISEÑO','PROVEEDOR','ESTABA EN','UNIDADES','BLOQUE ASIGNADO','NOTA','MOVIDO ✍']].concat(
-    m.filas.map(function(f){ return [f.art,f.med,f.diseno,f.prov,f.desde,f.un,f.bloque,f.nota,'']; })));
-  ws['!cols']=[{wch:8},{wch:14},{wch:10},{wch:12},{wch:28},{wch:9},{wch:12},{wch:40},{wch:10}];
-  var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Punteras a bloque');
-  XLSX.writeFile(wb, 'Punteras_a_bloques.xlsx');
 }
 function capacidadUsada(items){
   return (items||[]).reduce(function(s,it){return s+(it.unidades||0);},0);
@@ -6939,6 +7168,16 @@ function cydEditarCantTransito(id, artIdx, delta){
   }
 }
 
+// DOT en el picking: qué años sacar primero (el más viejo primero) para cubrir la cantidad pedida
+function pickDotTxt(art, cant){
+  var ds=[]; try{ ds=(JSON.parse(localStorage.getItem('wms_dots')||'{}')[String(art)]||[]).filter(function(d){ return (+d.unidades||0)>0; }); }catch(e){}
+  if(!ds.length) return '';
+  ds.sort(function(a,b){ return (+a.anio)-(+b.anio) || (+a.semana||0)-(+b.semana||0); });
+  var falta=+cant||0, partes=[], yr=new Date().getFullYear();
+  for(var i=0;i<ds.length && falta>0;i++){ var u=Math.min(falta,+ds[i].unidades); partes.push((ds[i].semana?'S'+ds[i].semana+'/':'')+ds[i].anio+' × '+u); falta-=u; }
+  var viejo=yr-(+ds[0].anio)>=5;
+  return '<div style="font-size:8.5px;margin-top:2px;font-weight:700;color:'+(viejo?'#a95450':'#555')+'">📅 Sacar DOT: '+partes.join(' · ')+(falta>0?' · resto sin DOT cargado':'')+'</div>';
+}
 function cydPlanillaPicking(id){
   if(!_planoW()){ renderNave(); var _f=document.querySelector('#nave-capacidad iframe'); if(_f && !_f._esperaPicking){ _f._esperaPicking=1; showToast('Cargando el plano de nave…'); _f.addEventListener('load', function(){ setTimeout(function(){ cydPlanillaPicking(id); }, 60); }, {once:true}); return; } }
   var lista = transitoGetAll();
@@ -7088,6 +7327,7 @@ function cydPlanillaPicking(id){
     if(masQueStock){
       ubic += '<div style="color:#d70015;font-weight:700;font-size:9px;margin-top:2px">⚠️ ATENCIÓN: revisar pedido — pide '+cantReal+', stock '+Math.max(0,stockDisp)+'</div>';
     }
+    ubic += pickDotTxt(r.art, cantReal);
     var rango = (typeof RANGOS !== 'undefined' && RANGOS[String(r.art)]) ? RANGOS[String(r.art)] : '—';
     return '<tr class="'+(masQueStock?'mqs':'')+'" style="'+alerta+'">'+
       '<td style="font-weight:700">'+r.art+'</td>'+
@@ -7171,7 +7411,7 @@ function cydPlanillaPicking(id){
       '<div class="sec sec-sin">SIN UBICACIÓN ('+sinUbic.length+' arts)</div>'+
       '<table>'+_pkCols+'<thead><tr><th>Art</th><th>Medida</th><th>Diseño</th><th>Prov</th><th>Ubicación</th><th style="text-align:center">Rango</th><th style="text-align:right">Cant</th><th style="text-align:right">Stock</th><th style="text-align:right">Dif. ficha</th><th>Visto ✍</th><th>Control oficina ✍</th></tr></thead>'+
       '<tbody>'+rowsSin+'</tbody></table>':'')+
-    '<div class="pie">Amarillo / ⚠️ en Cant = el pedido pide más que el stock: revisar · Dif. ficha = faltantes(−)/sobrantes(+) pendientes de ese artículo (módulo Diferencias) · Violeta = puntera · Azul = rack · Naranja = bloque · '+
+    '<div class="pie">📅 Sacar DOT = qué años sacar, el más viejo primero (según lo cargado en DOTs) · Amarillo / ⚠️ en Cant = el pedido pide más que el stock: revisar · Dif. ficha = faltantes(−)/sobrantes(+) pendientes de ese artículo (módulo Diferencias) · Violeta = puntera · Azul = rack · Naranja = bloque · '+
     'Generado '+new Date().toLocaleString('es-AR')+' — WMS Halpern Depósito</div>'+
     '<script>window.onload=function(){window.print();}<\/script>'+
     '</body></html>'
@@ -11654,6 +11894,12 @@ function goHome(view){
   document.getElementById('back-home-btn').style.display='flex';
 }
 
+function goHomeTab(view){
+  document.getElementById('home-screen').classList.remove('show');
+  var el=document.getElementById('row2tab-'+view)||document.getElementById('maintab-'+view);
+  switchTab(view, el||null);
+  document.getElementById('back-home-btn').style.display='flex';
+}
 function showHome(){
   // _pwaUnlocked no se resetea (contraseñas desactivadas)
   document.getElementById('home-screen').classList.add('show');
@@ -12947,6 +13193,7 @@ function termoClickZona(zid){
 // propio (mismo origen: comparte localStorage, clave wms_plano_capacidad).
 // Lee y modifica el stock solo a través de WMS_API.
 window.WMS_API = {
+  audit: function(acc, det){ auditCtx(acc, det); },
   data: function(){ return DATA; },
   asign: function(){ return ASIGN; },
   punteras: function(){ return getPunteras(); },
@@ -13058,7 +13305,6 @@ function dashNaveCard(){
     ['Stock total','ficha de pila',n(R.total),'#1d1d1f'],
     ['En bloques',pc(ocB)+' · '+n(R.occM2)+' de '+n(R.capM2)+' posiciones',n(R.enBloques),col(ocB)],
     ['En racks',R.rackOcc+' / '+R.rackPos+' posiciones',n(R.rack),'#0071e3'],
-    ['En punteras','parrillas',n(R.punt),'#7a3fb0'],
     ['A reubicar',R.reubArts+' arts fuera del plano',n(R.reubicar),R.reubicar?'#d70015':'#34c759'],
     ['Sin ubicación',R.sinArts+' arts sin bloque',n(R.sinUbic),R.sinUbic?'#ff9500':'#34c759']
   ];
@@ -13339,28 +13585,6 @@ if('serviceWorker' in navigator){
 </div>
 
 <!-- PUNTERAS -->
-<div class="view" id="view-punteras">
-  <div id="sugerencias-ubic-box"></div>
-  <div style="background:#fff;border-radius:12px;border:1px solid #e5e5ea;padding:14px;margin-bottom:12px">
-    <div style="font-size:14px;font-weight:700;margin-bottom:4px">🔚 Punteras — stock &lt; 1 pallet</div>
-    <div style="font-size:12px;color:#86868b;margin-bottom:10px">5 punteras (pasillos 4, 5, 6, 7 y 8) · 7 parrillas c/u · 35 parrillas en total · cada parrilla admite varios artículos mezclados, hasta <span id="punt-cap-label">35</span> unidades · asignación 100% manual, vos elegís la posición de cada artículo</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button onclick="limpiarPunteras()" style="padding:10px 16px;background:#ffd6d9;color:#d70015;border:none;border-radius:10px;font-size:14px;cursor:pointer">🗑️ Vaciar todo</button>
-      <button onclick="informePunteras()" style="padding:10px 16px;background:#0071e3;color:#fff;border:none;border-radius:10px;font-size:14px;cursor:pointer">📊 Generar informe</button>
-      <button onclick="descargarPlantillaPunteras()" style="padding:10px 16px;background:#f5f5f7;color:#1d1d1f;border:none;border-radius:10px;font-size:14px;cursor:pointer">📄 Plantilla</button>
-      <button onclick="document.getElementById('punteras-import-input').click()" style="padding:10px 16px;background:#34c759;color:#fff;border:none;border-radius:10px;font-size:14px;cursor:pointer">📤 Importar archivo</button>
-      <input type="file" id="punteras-import-input" accept=".xlsx,.xls" style="display:none" onchange="importarPunterasArchivo(this.files[0])">
-    </div>
-    <div id="punt-import-resultado"></div>
-    <div style="margin-top:10px;border-top:1px solid #f0f0f0;padding-top:10px">
-      <input type="text" id="punt-buscar-general" placeholder="🔍 ¿Dónde está el artículo...? Buscá por código, medida o diseño" oninput="buscarEnTodasLasPunteras(this.value)" autocomplete="off" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid #d2d2d7;border-radius:10px;font-size:13px">
-      <div id="punt-buscar-general-resultado"></div>
-    </div>
-  </div>
-  <div id="punteras-grid"></div>
-</div>
-
-<!-- CHECKLIST MÁQUINAS, CAMIONES Y PORTONES -->
 <div class="view" id="view-checklist">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
     <span style="font-size:13px;font-weight:600;color:#86868b;text-transform:uppercase;letter-spacing:.5px">🚛 Checklist Máquinas, Camiones y Portones</span>
@@ -15788,703 +16012,9 @@ function renderPensamiento(){
   cont.innerHTML = html;
 }
 
-// ═══════════════════════════════════════════════════════════
-// MÓDULO PUNTERAS — 5 zonas (pasillos 4,5,6,7,8) x 7 parrillas c/u
-// Cada parrilla admite varios artículos mezclados, hasta 35 unidades (a pedido del usuario).
-// ═══════════════════════════════════════════════════════════
-var PUNTERA_ZONAS = ['4','5','6','7','8'];
-var PARRILLAS_X_ZONA = 7;
-var CAP_PARRILLA_UNIDADES = 0; // 0 = sin límite (antes 35 por parrilla)
-var _punteraActiva = null;
-
-function getParrillaIds(){
-  var ids = [];
-  PUNTERA_ZONAS.forEach(function(z){
-    for(var i=1;i<=PARRILLAS_X_ZONA;i++) ids.push('P'+z+'-'+i);
-  });
-  return ids;
-}
-
-function informePunteras(){
-  const punteras = getPunteras();
-  const ahora = new Date();
-  const wb = XLSX.utils.book_new();
-  const resMotor = window._motorResumen || {};
-
-  // Chequeo de medio pallet (mismo criterio que el panel) para marcar en el informe
-  const violacionesInforme = chequearLimitePunteras();
-  const artsConViolacion = new Set(violacionesInforme.map(function(v){return String(v.art);}));
-
-  // Hoja 1: DETALLE — un renglón por artículo cargado en cada parrilla
-  const wsDetalle = [
-    ['INFORME DE PUNTERAS — WMS Depósito Halpern'],
-    ['Fecha:', ahora.toLocaleDateString('es-AR'), 'Hora:', ahora.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})],
-    [resMotor.fecha ? 'Último "Reevaluar"/motor corrido: '+resMotor.fecha+' ('+(resMotor.fuente||'—')+')' : '⚠️ Todavía no se corrió "Reevaluar" en esta sesión'],
-    [],
-    ['PARRILLA','ART.','MEDIDA','DISEÑO','PROVEEDOR','UNIDADES','CAPACIDAD','% OCUPADO','AVISO'],
-  ];
-
-  let totalArts = 0, totalUn = 0, parrillasConStock = 0;
-  const resumenZona = {};
-  PUNTERA_ZONAS.forEach(function(zona){ resumenZona[zona] = {arts:0, un:0, parrillas:0}; });
-
-  PUNTERA_ZONAS.forEach(function(zona){
-    for(let i=1; i<=PARRILLAS_X_ZONA; i++){
-      const id = 'P'+zona+'-'+i;
-      const items = punteras[id] || [];
-      if(!items.length) continue;
-      parrillasConStock++;
-      const usado = capacidadUsada(items);
-      resumenZona[zona].parrillas++;
-      items.forEach(function(it){
-        const dataArt = DATA.find(function(r){ return String(r.art)===String(it.art); });
-        wsDetalle.push([
-          id, it.art,
-          dataArt?dataArt.med:'', dataArt?dataArt.diseno:'', dataArt?dataArt.prov:'',
-          it.unidades||0,
-          CAP_PARRILLA_UNIDADES||'',
-          CAP_PARRILLA_UNIDADES ? Math.round((usado/CAP_PARRILLA_UNIDADES)*100)+'%' : '',
-          artsConViolacion.has(String(it.art)) ? '⚠️ Supera medio pallet — mover a Mapa Racks' : ''
-        ]);
-        totalArts++;
-        totalUn += (it.unidades||0);
-        resumenZona[zona].arts++;
-        resumenZona[zona].un += (it.unidades||0);
-      });
-    }
-  });
-
-  if(totalArts===0) wsDetalle.push(['— Sin artículos cargados en punteras —']);
-
-  const ws1 = XLSX.utils.aoa_to_sheet(wsDetalle);
-  ws1['!cols'] = [{wch:10},{wch:8},{wch:14},{wch:10},{wch:12},{wch:10},{wch:10},{wch:10},{wch:32}];
-  XLSX.utils.book_append_sheet(wb, ws1, 'Detalle');
-
-  // Hoja 2: RESUMEN — totales por puntera (pasillo) y total general
-  const wsResumen = [
-    ['RESUMEN POR PUNTERA — WMS Depósito Halpern'],
-    ['Fecha:', ahora.toLocaleDateString('es-AR')],
-    [],
-    ['PUNTERA (PASILLO)','PARRILLAS OCUPADAS','PARRILLAS TOTALES','ARTÍCULOS','UNIDADES'],
-  ];
-  PUNTERA_ZONAS.forEach(function(zona){
-    const r = resumenZona[zona];
-    wsResumen.push(['Puntera pasillo '+zona, r.parrillas, PARRILLAS_X_ZONA, r.arts, r.un]);
-  });
-  wsResumen.push([]);
-  wsResumen.push(['TOTAL', parrillasConStock, PUNTERA_ZONAS.length*PARRILLAS_X_ZONA, totalArts, totalUn]);
-
-  const ws2 = XLSX.utils.aoa_to_sheet(wsResumen);
-  ws2['!cols'] = [{wch:20},{wch:18},{wch:16},{wch:12},{wch:10}];
-  XLSX.utils.book_append_sheet(wb, ws2, 'Resumen');
-
-  // Hoja 3: SUGERENCIA — candidatos a puntera con el criterio actual
-  // (stock > 0 y ≤ 1000 un., < 1 pallet, no en rack, no ya cargados en puntera,
-  // ordenado de menor a mayor stock — mismo criterio que el panel de Mapa Racks)
-  const candidatos = candidatosParaPuntera();
-  const wsSugerencia = [
-    ['SUGERENCIA DE PUNTERA — WMS Depósito Halpern'],
-    ['Fecha:', ahora.toLocaleDateString('es-AR')],
-    ['Criterio: stock > 0 y ≤ 1000 un. · < 1 pallet · no está en rack ni ya cargado en puntera · ordenado de menor a mayor stock'],
-    [],
-    ['ART.','MEDIDA','DISEÑO','PROVEEDOR','STOCK','PALLETS','ROT/SEM','BLOQUE'],
-    ...candidatos.map(function(r){
-      return [r.art, r.med, r.diseno, r.prov, r.stock||0, (r.pall||0).toFixed(2), (r.rot_sem||0).toFixed(2), r.bloque||''];
-    })
-  ];
-  if(!candidatos.length) wsSugerencia.push(['— Sin candidatos nuevos por ahora —']);
-  const ws3 = XLSX.utils.aoa_to_sheet(wsSugerencia);
-  ws3['!cols'] = [{wch:8},{wch:14},{wch:10},{wch:12},{wch:9},{wch:9},{wch:9},{wch:12}];
-  XLSX.utils.book_append_sheet(wb, ws3, 'Sugerencia');
-
-  XLSX.writeFile(wb, 'informe_punteras_'+ahora.toISOString().split('T')[0]+'.xlsx');
-  showToast('📊 Informe de punteras generado — '+totalArts+' arts cargados · '+candidatos.length+' sugeridos');
-}
-
-// Tope de puntera por artículo: medio pallet, según la capacidad real del
-// artículo (max_pos) cargada en el módulo de paletizado.
-function buscarEnTodasLasPunteras(q){
-  const box = document.getElementById('punt-buscar-general-resultado');
-  if(!box) return;
-  const ql = (q||'').trim().toLowerCase();
-  if(ql.length<2){ box.innerHTML = ''; return; }
-
-  const punteras = getPunteras();
-  const encontrados = [];
-  Object.keys(punteras).forEach(function(id){
-    (punteras[id]||[]).forEach(function(it){
-      const da = DATA.find(function(r){ return String(r.art)===String(it.art); });
-      const texto = (it.art+' '+(da?da.med:'')+' '+(da?da.diseno:'')+' '+(da?da.prov:'')).toLowerCase();
-      if(texto.indexOf(ql)>=0){
-        encontrados.push({parrilla:id, art:it.art, unidades:it.unidades||0, da:da});
-      }
-    });
-  });
-
-  if(!encontrados.length){
-    box.innerHTML = '<div style="font-size:12px;color:#86868b;padding:8px 2px">Sin resultados en ninguna puntera.</div>';
-    return;
-  }
-  box.innerHTML = encontrados.map(function(e){
-    const desc = e.da ? (e.da.prov+' '+e.da.diseno+' ('+e.da.med+')') : '';
-    return '<div style="padding:8px;background:#f5f5f7;border-radius:8px;margin-top:6px;display:flex;justify-content:space-between;align-items:center">'
-      +'<div><b style="color:#0071e3">📍 '+e.parrilla+'</b> — Art '+e.art+' '+(desc?'· '+desc:'')+'</div>'
-      +'<div style="font-weight:700">'+e.unidades+' un.</div>'
-      +'</div>';
-  }).join('');
-}
-
-function filtrarViolacionesPuntera(q){
-  var ql = (q||'').trim().toLowerCase();
-  document.querySelectorAll('#viol-puntera-lista .viol-puntera-line').forEach(function(el){
-    el.style.display = (!ql || el.dataset.buscar.indexOf(ql)>=0) ? '' : 'none';
-  });
-}
-
-function capacidadMediaPuntera(artId){
-  var da = DATA.find(function(r){ return String(r.art)===String(artId); });
-  var maxPos = da ? (da.max_pos||32) : 32;
-  return maxPos / 2;
-}
-
-// Crea una tarea obligatoria en Pendientes para sacar un artículo de puntera
-// y llevarlo a Mapa Racks. No duplica si ya hay una pendiente para ese art.
-function crearTareaObligatoriaPuntera(artId, totalActual, limite){
-  var arr = getPensamientos();
-  var yaExiste = arr.some(function(t){ return t.estado==='pendiente' && t._punteraArt===String(artId); });
-  if(yaExiste) return false;
-  var da = DATA.find(function(r){ return String(r.art)===String(artId); });
-  var desc = da ? (da.med+' '+da.diseno+' ('+da.prov+')') : '';
-  arr.unshift({
-    id: Date.now().toString(36)+Math.random().toString(36).slice(2,6),
-    titulo: '🚨 OBLIGATORIO: sacar art. '+artId+(desc?' — '+desc:'')+' de puntera y llevarlo a Mapa Racks — tiene '+totalActual+' un. (máx. permitido: '+limite.toFixed(1)+', medio pallet)',
-    categoria: 'WMS',
-    prioridad: 'Alta',
-    estado: 'pendiente',
-    desarrollo: '',
-    fecha: new Date().toLocaleDateString('es-AR'),
-    fechaHecho: null,
-    _punteraArt: String(artId)
-  });
-  savePensamientos(arr);
-  return true;
-}
-
-// Recorre todas las punteras, suma el total por artículo (puede estar
-// repartido en varias parrillas) y detecta los que superan medio pallet.
-// Por cada violación nueva, crea la tarea obligatoria correspondiente.
-function chequearLimitePunteras(){
-  var punteras = getPunteras();
-  var totalesPorArt = {};
-  Object.values(punteras).forEach(function(items){
-    (items||[]).forEach(function(it){
-      totalesPorArt[it.art] = (totalesPorArt[it.art]||0) + (it.unidades||0);
-    });
-  });
-  var violaciones = [];
-  Object.keys(totalesPorArt).forEach(function(art){
-    var limite = capacidadMediaPuntera(art);
-    var total = totalesPorArt[art];
-    if(total > limite){
-      violaciones.push({art:art, total:total, limite:limite});
-      crearTareaObligatoriaPuntera(art, total, limite);
-    }
-  });
-  return violaciones;
-}
-
-// ============================================================
-// IMPORTAR PUNTERAS DESDE ARCHIVO
-// ============================================================
-
-function descargarPlantillaPunteras(){
-  const wb = XLSX.utils.book_new();
-  const rows = [
-    ['PARRILLA','ART','MARCA','DISEÑO','MEDIDA','UNIDADES'],
-    ['P4-1', 62020, 'DOUBLESTAR', 'DSS02', '215 60 17', 3],
-    ['P4-1', '', 'KUMHO', 'HP71', '235 50 19', 5],
-    ['P5-3', 32058, '', '', '', 10],
-  ];
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{wch:10},{wch:10},{wch:14},{wch:12},{wch:14},{wch:10}];
-  XLSX.utils.book_append_sheet(wb, ws, 'Punteras');
-
-  const wsAyuda = XLSX.utils.aoa_to_sheet([
-    ['CÓMO COMPLETAR ESTA PLANTILLA'],
-    [''],
-    ['PARRILLA','Código de la parrilla. Ej: P4-1 (pasillo 4, parrilla 1). Zonas válidas: 4,5,6,7,8 · parrillas 1 a 7'],
-    ['ART','Código de artículo, si lo tenés (recomendado — es lo más exacto)'],
-    ['MARCA / DISEÑO / MEDIDA','Si no tenés el código, completá estos 3 para que el sistema busque el artículo (ej: KUMHO / HP71 / 235 50 19)'],
-    ['UNIDADES','Cantidad de unidades en esa parrilla'],
-    [''],
-    ['Al importar, esta información REEMPLAZA todo lo que hay cargado actualmente en punteras.'],
-    ['Si un artículo importado ya tenía unidades en el rack, se descuentan automáticamente de ahí (para que no quede contado dos veces).']
-  ]);
-  wsAyuda['!cols'] = [{wch:22},{wch:90}];
-  XLSX.utils.book_append_sheet(wb, wsAyuda, 'Ayuda');
-
-  XLSX.writeFile(wb, 'plantilla_punteras.xlsx');
-}
-
-function _normalizarParrillaId(raw){
-  if(!raw) return null;
-  const s = String(raw).toUpperCase().replace(/\s+/g,'');
-  const m = s.match(/(\d)[^\d]*[-_]?(\d)/); // ej: P4-1, 4-1, PUNTERA4/1
-  if(!m) return null;
-  const zona = m[1], parrilla = m[2];
-  if(PUNTERA_ZONAS.indexOf(zona)<0) return null;
-  const n = parseInt(parrilla);
-  if(n<1 || n>PARRILLAS_X_ZONA) return null;
-  return 'P'+zona+'-'+n;
-}
-
-function _buscarArticuloPorFila(row){
-  const codigo = row.ART;
-  if(codigo){
-    const art = DATA.find(function(r){ return String(r.art)===String(codigo).trim(); });
-    if(art) return art;
-  }
-  const marca = String(row.MARCA||'').trim().toLowerCase();
-  const diseno = String(row.DISENO||'').trim().toLowerCase();
-  const medida = String(row.MEDIDA||'').trim().toLowerCase();
-  if(!marca && !diseno && !medida) return null;
-  return DATA.find(function(r){
-    const okMarca  = !marca  || String(r.prov||'').toLowerCase().includes(marca);
-    const okDiseno = !diseno || String(r.diseno||'').toLowerCase().includes(diseno);
-    const okMedida = !medida || String(r.med||'').toLowerCase().replace(/\s+/g,'').includes(medida.replace(/\s+/g,''));
-    return okMarca && okDiseno && okMedida;
-  }) || null;
-}
-
-function importarPunterasArchivo(file){
-  if(!file) return;
-  const reader = new FileReader();
-  reader.onload = function(e){
-    try {
-      const wb = XLSX.read(e.target.result, {type:'array'});
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const raw = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
-      if(!raw.length){ showToast('❌ El archivo está vacío'); return; }
-
-      // Buscar la fila real de encabezados (puede haber títulos/fecha arriba,
-      // como pasa con el propio informe exportado desde acá)
-      const ALIAS = {
-        PARRILLA:['PARRILLA','PUNTERA'],
-        ART:['ART','ART.','ARTICULO','ARTÍCULO','CODIGO','CÓDIGO'],
-        MARCA:['MARCA','PROVEEDOR'],
-        DISENO:['DISEÑO','DISENO'],
-        MEDIDA:['MEDIDA'],
-        UNIDADES:['UNIDADES','CANT','CANTIDAD']
-      };
-      function normCel(c){ return String(c||'').trim().toUpperCase(); }
-
-      let headerRowIdx = -1, colMap = {};
-      for(let i=0; i<Math.min(raw.length,20); i++){
-        const fila = raw[i].map(normCel);
-        if(fila.indexOf('PARRILLA')>=0 || fila.indexOf('PUNTERA')>=0){
-          headerRowIdx = i;
-          Object.keys(ALIAS).forEach(function(key){
-            const idx = fila.findIndex(function(c){ return ALIAS[key].indexOf(c)>=0; });
-            if(idx>=0) colMap[key] = idx;
-          });
-          break;
-        }
-      }
-      if(headerRowIdx===-1){
-        showToast('❌ No encontré la columna "PARRILLA" en el archivo');
-        return;
-      }
-      if(colMap.PARRILLA===undefined || colMap.UNIDADES===undefined){
-        showToast('❌ Faltan columnas obligatorias (PARRILLA y UNIDADES)');
-        return;
-      }
-
-      const dataRows = raw.slice(headerRowIdx+1);
-      const nuevasPunteras = {};
-      const sumaPorArt = {}; // total importado por artículo (para descontar del rack)
-      const sinMatch = [];
-      let filasOk = 0;
-
-      dataRows.forEach(function(r, i){
-        const rowNum = headerRowIdx + i + 2; // fila real en el excel (1-indexed + header)
-        const get = function(key){ return colMap[key]!==undefined ? r[colMap[key]] : ''; };
-        const row = {
-          PARRILLA: get('PARRILLA'), ART: get('ART'), MARCA: get('MARCA'),
-          DISENO: get('DISENO'), MEDIDA: get('MEDIDA'), UNIDADES: get('UNIDADES')
-        };
-        // Fila totalmente vacía → se ignora en silencio (no es un error)
-        if(!row.PARRILLA && !row.ART && !row.MARCA && !row.DISENO && !row.MEDIDA && !row.UNIDADES) return;
-
-        const parrillaId = _normalizarParrillaId(row.PARRILLA);
-        const cant = parseInt(row.UNIDADES||0);
-        if(!parrillaId || !cant || cant<=0){
-          sinMatch.push('Fila '+rowNum+': parrilla o cantidad inválida');
-          return;
-        }
-        const art = _buscarArticuloPorFila(row);
-        if(!art){
-          sinMatch.push('Fila '+rowNum+': no encontré el artículo ('+(row.ART||(row.MARCA+' '+row.DISENO+' '+row.MEDIDA)).trim()+')');
-          return;
-        }
-        if(!nuevasPunteras[parrillaId]) nuevasPunteras[parrillaId] = [];
-        const existente = nuevasPunteras[parrillaId].find(function(it){ return String(it.art)===String(art.art); });
-        if(existente) existente.unidades += cant;
-        else nuevasPunteras[parrillaId].push({art:art.art, unidades:cant});
-        sumaPorArt[art.art] = (sumaPorArt[art.art]||0) + cant;
-        filasOk++;
-      });
-
-      if(!filasOk){
-        document.getElementById('punt-import-resultado').innerHTML =
-          '<div style="background:#fff3cd;color:#856404;border-radius:8px;padding:10px;margin-top:10px;font-size:12px">❌ Ninguna fila se pudo importar.<br>'+sinMatch.slice(0,15).join('<br>')+'</div>';
-        return;
-      }
-
-      // Tope de medio pallet por artículo — se importa igual (puede ser lo
-      // que hay físicamente), pero se avisa y se crea la tarea obligatoria
-      // para llevarlo a Mapa Racks.
-      const superanLimite = [];
-      Object.keys(sumaPorArt).forEach(function(art){
-        const limite = capacidadMediaPuntera(art);
-        if(sumaPorArt[art] > limite){
-          superanLimite.push({art:art, total:sumaPorArt[art], limite:limite});
-          crearTareaObligatoriaPuntera(art, sumaPorArt[art], limite);
-        }
-      });
-
-      const totalArts = Object.keys(sumaPorArt).length;
-      const totalUn = Object.values(sumaPorArt).reduce(function(a,b){return a+b;},0);
-      if(!confirm('Se va a REEMPLAZAR toda la carga actual de punteras por '+totalArts+' artículos ('+totalUn+' un.) del archivo. ¿Continuar?')) return;
-
-      // Descontar del rack lo que corresponda, para no contar dos veces
-      let totalDescontadoRack = 0;
-      Object.keys(sumaPorArt).forEach(function(art){
-        const d = descontarRackPorPedido(art, sumaPorArt[art]);
-        totalDescontadoRack += d;
-      });
-
-      savePunteras(nuevasPunteras);
-      renderPunteras();
-      renderMapa();
-      renderReposicion();
-      document.getElementById('punteras-import-input').value = '';
-
-      let resHtml = '<div style="background:#e8f9ec;color:#1d7a3c;border-radius:8px;padding:10px;margin-top:10px;font-size:12px">'
-        +'✅ Importado: '+filasOk+' filas · '+totalArts+' artículos · '+totalUn+' un. en total'
-        +(totalDescontadoRack>0?'<br>🗄️ '+totalDescontadoRack+' un. se descontaron automáticamente del rack (estaban duplicadas)':'')
-        +'</div>';
-      if(sinMatch.length){
-        resHtml += '<div style="background:#fff3cd;color:#856404;border-radius:8px;padding:10px;margin-top:6px;font-size:12px">⚠️ '+sinMatch.length+' fila(s) sin poder importar:<br>'+sinMatch.slice(0,15).join('<br>')+(sinMatch.length>15?'<br>… y '+(sinMatch.length-15)+' más':'')+'</div>';
-      }
-      if(superanLimite.length){
-        resHtml += '<div style="background:#ffe8e8;color:#d70015;border-radius:8px;padding:10px;margin-top:6px;font-size:12px">🚨 '+superanLimite.length+' artículo(s) superan medio pallet — se importaron igual y se creó tarea obligatoria en Pendientes para llevarlos a Mapa Racks:<br>'+superanLimite.map(function(v){return 'Art '+v.art+' — '+v.total+' un. (máx. '+v.limite.toFixed(1)+')';}).join('<br>')+'</div>';
-      }
-      document.getElementById('punt-import-resultado').innerHTML = resHtml;
-      showToast('✅ Punteras actualizadas desde archivo');
-    } catch(err){
-      showToast('❌ Error al leer el archivo');
-      console.error(err);
-    }
-  };
-  reader.readAsArrayBuffer(file);
-}
-
-function candidatosParaPuntera(){
-  const EXCLUIR_PROV = ['SPEEDWAY'];
-  const EXCLUIR_USO  = ['TT','TL','TLSB','TT ','TL '];
-  const BLOQUES_RACK = ['1N','1S','2N','2S'];
-  const ROT_MAX_PUNTERA = 5.5; // mismo umbral que usa el motor de rack
-  const enRack = artsEnRackSet();
-  const punterasActuales = getPunteras();
-  const enPunteraSet = articulosAsignadosSet(punterasActuales, null);
-  return DATA.filter(function(r){
-    if(enRack.has(String(r.art))) return false;
-    if(enPunteraSet.has(String(r.art))) return false;
-    if(/\d+\.\d+/.test(r.med||'')) return false;
-    if(EXCLUIR_PROV.indexOf(r.prov)>=0) return false;
-    if(EXCLUIR_USO.indexOf((r.uso||'').trim())>=0) return false;
-    if((r.stock||0) <= 0) return false;
-    if((r.stock||0) > 1000) return false; // corte: no sugerir puntera para stocks grandes
-    if((r.pall||0) <= 0) return false;
-    if((r.pall||0) >= 1) return false;
-    if((r.rot_sem||0) >= ROT_MAX_PUNTERA) return false; // rota demasiado — necesita reposición rápida, no puntera
-    if(r.bloque){
-      const bs = r.bloque.includes('/')?r.bloque.split('/'):[r.bloque];
-      if(bs.some(function(b){return BLOQUES_RACK.indexOf(b.trim())>=0;})) return false;
-    }
-    return true;
-  }).sort(function(a,b){ return (a.stock||0)-(b.stock||0); }); // menor a mayor stock
-}
-
-function renderPunteras(){
-  renderSugerenciasUbicacion();
-  const capLabel = document.getElementById('punt-cap-label');
-  if(capLabel) capLabel.textContent = CAP_PARRILLA_UNIDADES ? CAP_PARRILLA_UNIDADES : 'sin límite';
-  const punteras = getPunteras();
-  const grid = document.getElementById('punteras-grid');
-  let html = '';
-
-  // Aviso si quedó stock cargado en la ex-Puntera 9 (zona sacada del módulo)
-  const huerfanas = Object.keys(punteras).filter(k=>k.startsWith('P9-') && (punteras[k]||[]).length);
-  if(huerfanas.length){
-    const totalArts = huerfanas.reduce((s,k)=>s+punteras[k].length,0);
-    const totalUn = huerfanas.reduce((s,k)=>s+capacidadUsada(punteras[k]),0);
-    const keysJs = "['"+huerfanas.join("','")+"']";
-    html += `<div style="background:#fff3cd;border:1px solid #ffe08a;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px;color:#856404">
-      ⚠️ La Puntera 9 se sacó del módulo pero todavía tiene ${totalArts} artículo(s) cargados (${totalUn} un.) en ${huerfanas.length} parrilla(s) — no se borraron, solo dejaron de mostrarse. Movelos a otra puntera o
-      <button onclick="if(confirm('¿Vaciar definitivamente los datos de la ex-Puntera 9?')){ var p=getPunteras(); ${keysJs}.forEach(function(k){delete p[k];}); savePunteras(p); renderPunteras(); showToast('🗑️ Ex-Puntera 9 vaciada'); }" style="background:none;border:none;color:#856404;text-decoration:underline;font-weight:700;cursor:pointer;padding:0;font-size:12px">borralos</button>.
-    </div>`;
-  }
-
-  // Tope de medio pallet por artículo — si algo lo supera, no alcanza con
-  // un aviso: se genera una tarea obligatoria en Pendientes para sacarlo
-  // de la puntera y llevarlo a Mapa Racks.
-  const violacionesLimite = chequearLimitePunteras();
-  if(violacionesLimite.length){
-    html += '<div style="background:#ffe8e8;border:1px solid #ffb3b3;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px;color:#d70015">';
-    html += '🚨 <b>'+violacionesLimite.length+' artículo(s) superan medio pallet en puntera</b> — se creó una tarea obligatoria en Pendientes para moverlos a Mapa Racks:';
-    html += '<input type="text" id="viol-puntera-search" placeholder="🔍 Buscar por art., medida o diseño..." oninput="filtrarViolacionesPuntera(this.value)" autocomplete="off" style="width:100%;box-sizing:border-box;margin:8px 0;padding:7px 10px;border:1px solid #ffb3b3;border-radius:8px;font-size:12px;color:#1d1d1f;background:#fff">';
-    html += '<div id="viol-puntera-lista">';
-    html += violacionesLimite.map(function(v){
-      var da = DATA.find(function(r){return String(r.art)===String(v.art);});
-      var desc = da ? (da.med+' '+da.diseno) : '';
-      var ubic = buscarEnPunteras(v.art).ubicaciones.join(', ');
-      var buscable = (v.art+' '+desc+' '+ubic).toLowerCase();
-      return '<div class="viol-puntera-line" data-buscar="'+buscable+'">• Art '+v.art+' '+desc+' — '+v.total+' un. (máx. '+v.limite.toFixed(1)+') · 📍 '+ubic+'</div>';
-    }).join('');
-    html += '</div>';
-    html += '</div>';
-  }
-
-  PUNTERA_ZONAS.forEach(function(zona){
-    html += '<div class="punt-zona-header">🔚 Puntera pasillo '+zona+'</div>';
-    html += '<div class="punt-grid">';
-    for(let i=1;i<=PARRILLAS_X_ZONA;i++){
-      const id = 'P'+zona+'-'+i;
-      const items = punteras[id] || [];
-      const usado = capacidadUsada(items);
-      const pct = CAP_PARRILLA_UNIDADES ? Math.min(100, Math.round((usado/CAP_PARRILLA_UNIDADES)*100)) : (items.length?100:0);
-      const activa = _punteraActiva===id;
-      html += `<div class="punt-card ${items.length?'':'vacia'} ${activa?'activa':''}" onclick="abrirParrilla('${id}')">
-        <div class="punt-id">${id}</div>
-        <div class="punt-cant">${items.length} art. · ${usado} un.${CAP_PARRILLA_UNIDADES?'/'+CAP_PARRILLA_UNIDADES:''}</div>
-        <div class="punt-bar"><div class="punt-bar-fill" style="width:${pct}%"></div></div>
-      </div>`;
-    }
-    html += '</div>';
-    // Si hay una parrilla activa de esta zona, mostrar detalle acá debajo del grid
-    if(_punteraActiva && _punteraActiva.indexOf('P'+zona+'-')===0){
-      html += renderDetalleParrilla(_punteraActiva, punteras);
-    }
-  });
-
-  grid.innerHTML = html;
-}
-
-function abrirParrilla(id){
-  _punteraActiva = (_punteraActiva===id) ? null : id;
-  renderPunteras();
-}
-
-function renderDetalleParrilla(id, punteras){
-  const items = punteras[id] || [];
-  const usado = capacidadUsada(items);
-  const libre = CAP_PARRILLA_UNIDADES ? Math.max(0, CAP_PARRILLA_UNIDADES - usado) : Infinity;
-
-  let html = '<div class="punt-detalle">';
-  html += '<div style="font-size:13px;font-weight:700;margin-bottom:8px">'+id+' — '+usado+(CAP_PARRILLA_UNIDADES?'/'+CAP_PARRILLA_UNIDADES:'')+' unidades</div>';
-
-  if(!items.length){
-    html += '<div style="font-size:12px;color:#86868b;margin-bottom:8px">Sin artículos asignados todavía.</div>';
-  } else {
-    items.forEach(function(it,idx){
-      const art = DATA.find(r=>String(r.art)===String(it.art));
-      html += '<div class="punt-item-row">';
-      html += '<div style="flex:1;min-width:0">';
-      const deRack = it.deRack||0;
-      const deBloque = Math.max(0, it.unidades - deRack);
-      let origenTxt = '';
-      if(deRack>0 && deBloque>0) origenTxt = '🗄️ '+deRack+' rack · 📦 '+deBloque+' bloque';
-      else if(deRack>0) origenTxt = '🗄️ del rack';
-      else origenTxt = '📦 del bloque';
-      html += '<div style="font-size:12px;font-weight:600">'+(art?art.med+' '+art.diseno:it.art)+'</div>';
-      html += '<div style="font-size:10px;color:#86868b">Art '+it.art+(art?' · '+art.prov:'')+' · '+origenTxt+'</div>';
-      html += '</div>';
-      html += '<div style="font-size:13px;font-weight:700">'+it.unidades+' un.</div>';
-      html += '<button onclick="descontarDeParrilla(\''+id+'\','+idx+')" style="border:none;background:#fff3d6;color:#9a6b00;border-radius:6px;padding:5px 8px;font-size:11px;cursor:pointer;margin-right:4px" title="Descontar unidades (ej. por salida de un pedido)">➖ Descontar</button>';
-      html += '<button onclick="quitarDeParrilla(\''+id+'\','+idx+')" style="border:none;background:#ffd6d9;color:#d70015;border-radius:6px;padding:5px 8px;font-size:11px;cursor:pointer" title="Eliminar el renglón completo (devuelve al rack lo que haya salido de ahí)">🗑</button>';
-      html += '</div>';
-    });
-  }
-
-  html += '<div class="punt-add-form" style="flex-direction:column;align-items:stretch">';
-  html += '<input type="text" id="punt-add-search-'+id+'" placeholder="🔍 Buscar por marca, diseño, medida o código..." oninput="buscarArtParaParrilla(this.value,\''+id+'\')" autocomplete="off" style="width:100%;box-sizing:border-box;margin-bottom:6px;padding:8px;border:1px solid #d2d2d7;border-radius:8px;font-size:13px">';
-  html += '<div id="punt-add-results-'+id+'" style="margin-bottom:4px"></div>';
-  html += '<div id="punt-add-selected-'+id+'" style="font-size:12px;color:#0071e3;font-weight:600;margin-bottom:6px"></div>';
-  html += '<input type="hidden" id="punt-add-art-'+id+'">';
-  html += '<div style="display:flex;gap:6px">';
-  html += '<input type="number" id="punt-add-cant-'+id+'" placeholder="Cant." min="1"'+(isFinite(libre)?' max="'+libre+'"':'')+' value="1">';
-  html += '<button class="btn-primary" style="flex:none;padding:8px 14px" onclick="agregarAParrilla(\''+id+'\')">+ Agregar</button>';
-  html += '</div>';
-  html += '</div>';
-  html += '<div style="font-size:10px;color:#86868b;margin-top:8px">Tip: los candidatos con más rotación están en el panel de Mapa Racks → 🔚 candidatos a puntera</div>';
-  html += '</div>';
-  return html;
-}
-
-function buscarArtParaParrilla(q, id){
-  const box = document.getElementById('punt-add-results-'+id);
-  if(!box) return;
-  if(!q || q.trim().length<2){ box.innerHTML=''; return; }
-  const ql = q.toLowerCase();
-  const found = DATA.filter(function(r){
-    return (r.art+' '+(r.diseno||'')+' '+(r.med||'')+' '+(r.prov||'')).toLowerCase().includes(ql);
-  }).slice(0,8);
-  if(!found.length){ box.innerHTML = '<div style="font-size:12px;color:#86868b;padding:4px 2px">Sin resultados</div>'; return; }
-  box.innerHTML = found.map(function(r){
-    return '<div onclick="elegirArtParaParrilla('+r.art+',&quot;'+id+'&quot;)" style="padding:7px 8px;background:#f5f5f7;border-radius:8px;margin-bottom:4px;cursor:pointer">'
-      +'<div style="font-size:12px;font-weight:600">'+(r.prov||'')+' '+(r.diseno||'')+' <span style="color:#86868b;font-weight:400">('+(r.med||'')+')</span></div>'
-      +'<div style="font-size:10px;color:#86868b">Art '+r.art+' · stock '+(r.stock||0).toLocaleString('es-AR')+'</div>'
-      +'</div>';
-  }).join('');
-}
-
-function elegirArtParaParrilla(artId, id){
-  const art = DATA.find(function(r){ return String(r.art)===String(artId); });
-  const artInput = document.getElementById('punt-add-art-'+id);
-  if(artInput) artInput.value = artId;
-  const sel = document.getElementById('punt-add-selected-'+id);
-  if(sel) sel.textContent = art ? '✓ '+(art.prov||'')+' '+(art.diseno||'')+' ('+(art.med||'')+') — Art '+art.art : '';
-  const box = document.getElementById('punt-add-results-'+id);
-  if(box) box.innerHTML = '';
-  const search = document.getElementById('punt-add-search-'+id);
-  if(search) search.value = art ? (art.prov||'')+' '+(art.diseno||'') : '';
-}
-
-function agregarAParrilla(id){
-  const artInput = document.getElementById('punt-add-art-'+id);
-  const cantInput = document.getElementById('punt-add-cant-'+id);
-  const artCode = (artInput.value||'').trim();
-  const cant = parseInt(cantInput.value)||0;
-  if(!artCode){ showToast('🔍 Buscá el artículo y elegilo de la lista'); return; }
-  if(cant<=0){ showToast('Ingresá una cantidad válida'); return; }
-
-  const art = DATA.find(r=>String(r.art)===artCode);
-  if(!art){ showToast('❌ Artículo no encontrado'); return; }
-
-  const punteras = getPunteras();
-  const items = punteras[id] || [];
-  const usado = capacidadUsada(items);
-  if(CAP_PARRILLA_UNIDADES && usado + cant > CAP_PARRILLA_UNIDADES){
-    showToast('⚠️ Supera la capacidad de la parrilla ('+(CAP_PARRILLA_UNIDADES-usado)+' disponibles)');
-    return;
-  }
-
-  // Tope: medio pallet por artículo (según su max_pos), sumando TODAS las
-  // punteras donde ya esté cargado. Si se pasa, SE PERMITE cargarlo igual
-  // (puede ser lo que hay físicamente ahí) pero se avisa y se crea la tarea
-  // obligatoria para moverlo a Mapa Racks.
-  const limitePuntera = capacidadMediaPuntera(art.art);
-  const totalEnPunteras = Object.values(punteras).reduce(function(s, arr2){
-    const it = (arr2||[]).find(function(x){ return String(x.art)===artCode; });
-    return s + (it ? (it.unidades||0) : 0);
-  }, 0);
-  let superoLimitePuntera = false;
-  if(totalEnPunteras + cant > limitePuntera){
-    superoLimitePuntera = true;
-    crearTareaObligatoriaPuntera(art.art, totalEnPunteras + cant, limitePuntera);
-  }
-
-  // Si el artículo tiene unidades en el rack, se descuentan de ahí (se está
-  // moviendo físicamente a la puntera). Lo que no alcance a cubrir el rack
-  // se asume que sale del bloque (no hay stock por bloque para descontar).
-  const deRack = descontarRackPorPedido(art.art, cant);
-  if(deRack > 0){ renderMapa(); renderReposicion(); }
-
-  const existente = items.find(it=>String(it.art)===artCode);
-  if(existente){
-    existente.unidades += cant;
-    existente.deRack = (existente.deRack||0) + deRack;
-  } else {
-    items.push({art:artCode, unidades:cant, deRack:deRack});
-  }
-
-  punteras[id] = items;
-  savePunteras(punteras);
-  renderPunteras();
-
-  const deBloque = cant - deRack;
-  let msg = '✅ Agregado a '+id+' — ';
-  if(deRack>0 && deBloque>0) msg += deRack+' un. del rack + '+deBloque+' un. del bloque';
-  else if(deRack>0) msg += deRack+' un. descontadas del rack';
-  else msg += cant+' un. del bloque (no estaba en rack)';
-  if(superoLimitePuntera) msg += ' · ⚠️ supera medio pallet — tarea creada para moverlo a Mapa Racks';
-  showToast(msg);
-}
-
-function descontarDeParrilla(id, idx){
-  const punteras = getPunteras();
-  const items = punteras[id] || [];
-  const it = items[idx];
-  if(!it) return;
-
-  const art = DATA.find(r=>String(r.art)===String(it.art));
-  const nombreArt = art ? (art.med+' '+art.diseno) : it.art;
-
-  const cantStr = prompt('¿Cuántas unidades descontás de "'+nombreArt+'" (hay '+it.unidades+' un.)?\n\nUsalo para descontar lo que sale por un pedido/despacho — esas unidades salen del depósito y NO vuelven al rack.', it.unidades);
-  if(cantStr===null) return; // canceló
-  const cant = parseInt(cantStr)||0;
-  if(cant<=0){ showToast('Ingresá una cantidad válida'); return; }
-  if(cant>it.unidades){ showToast('⚠️ No podés descontar más de lo que hay ('+it.unidades+' un.)'); return; }
-
-  it.unidades -= cant;
-  // Acotar deRack a lo que realmente queda en la puntera, así un descuento
-  // parcial (salida real por pedido) nunca deja "de más" para devolver al rack.
-  if(it.deRack) it.deRack = Math.max(0, Math.min(it.deRack, it.unidades));
-  if(it.unidades<=0){
-    items.splice(idx,1);
-  }
-  punteras[id] = items;
-  savePunteras(punteras);
-  renderPunteras();
-  showToast('✅ Descontadas '+cant+' un. de '+nombreArt+(it.unidades<=0?' (renglón vaciado)':' — quedan '+it.unidades));
-}
-
-function quitarDeParrilla(id, idx){
-  const punteras = getPunteras();
-  const items = punteras[id] || [];
-  const it = items[idx];
-  if(!it) return;
-
-  const art = DATA.find(r=>String(r.art)===String(it.art));
-  const nombreArt = art ? (art.med+' '+art.diseno) : it.art;
-  const deRack = it.deRack||0;
-
-  const msgConfirm = deRack>0
-    ? '¿Eliminar este renglón de "'+nombreArt+'" ('+it.unidades+' un.)? Se van a devolver '+deRack+' un. al rack.'
-    : '¿Eliminar este renglón de "'+nombreArt+'" ('+it.unidades+' un.)?';
-  if(!confirm(msgConfirm)) return;
-
-  if(deRack>0){
-    reponerRackPorAjuste(it.art, deRack);
-    renderMapa();
-    renderReposicion();
-  }
-
-  items.splice(idx,1);
-  punteras[id] = items;
-  savePunteras(punteras);
-  renderPunteras();
-  showToast(deRack>0 ? '🗑️ Renglón eliminado — '+deRack+' un. devueltas al rack' : '🗑️ Renglón eliminado');
-}
-
-function limpiarPunteras(){
-  if(!confirm('¿Vaciar todas las parrillas de todas las punteras?')) return;
-  localStorage.setItem('wms_punteras', JSON.stringify({}));
-  _punteraActiva = null;
-  renderPunteras();
-  showToast('🗑️ Punteras vaciadas');
-}
+// (Módulo de punteras retirado: las punteras físicas pasaron a posiciones de Mapa Racks y bloques)
+function renderPunteras(){}
+function candidatosParaPuntera(){ return []; }
 
 </script>
 
@@ -19816,6 +19346,7 @@ details.adv.panel>summary{font-size:1rem}
 <div id="cellMenu" hidden></div>
 
 <script>
+try{if(window.parent!==window&&window.parent.localStorage){const P=window.parent;Storage.prototype.setItem=function(k,v){return P.localStorage.setItem(k,v)};Storage.prototype.removeItem=function(k){return P.localStorage.removeItem(k)}}}catch(e){}
 const KEY='wms_plano_capacidad';
 // ===== Modelo =====
 // Cada bloque tiene 3 lados a lo ancho de la nave: Norte, calle central y Sur. Cada lado es una
@@ -20076,14 +19607,14 @@ function vaciar(n,side){
   const arts=Object.keys(UB).filter(a=>(UB[a].u||[]).some(u=>u.b===n&&(!side||u.z===side)));
   if(!arts.length)return API.toast('No hay nada cargado en el plano en '+(code||'el bloque '+n));
   if(!confirm('¿Vaciar el plano de '+(side?code:'todo el bloque '+n)+'? Se borran las posiciones relevadas de '+arts.length+' artículo(s). La ubicación de la ficha de pila no se toca.'))return;
-  ubBackup();arts.forEach(a=>{UB[a].u=UB[a].u.filter(u=>!(u.b===n&&(!side||u.z===side)));if(!UB[a].u.length)delete UB[a]});
+  if(API&&API.audit)API.audit('Vació el plano',side?code:'Bloque '+n);ubBackup();arts.forEach(a=>{UB[a].u=UB[a].u.filter(u=>!(u.b===n&&(!side||u.z===side)));if(!UB[a].u.length)delete UB[a]});
   ubGuardar();ubIndex();calcOcc();renderAll();API.toast((side?code:'Bloque '+n)+' vaciado en el plano');
 }
 function ubBackup(){try{localStorage.setItem('wms_ubic_nave_bak',JSON.stringify({fecha:new Date().toISOString(),UB}))}catch(e){}}
 function vaciarTodo(){
   const n=Object.keys(UB).length;if(!n)return msg('El plano ya está vacío.');
   if(!confirm('¿Vaciar TODO el plano? Se borran las posiciones relevadas de '+n+' artículo(s) en todos los bloques, para volver a cargar desde cero. La ficha de pila no se toca (queda una copia de respaldo de lo borrado).'))return;
-  ubBackup();UB={};ubGuardar();ubIndex();calcOcc();renderAll();msg('Plano vaciado: listo para relevar');
+  if(API&&API.audit)API.audit('Vació todo el plano','');ubBackup();UB={};ubGuardar();ubIndex();calcOcc();renderAll();msg('Plano vaciado: listo para relevar');
 }
 
 function renderReub(){
@@ -20311,7 +19842,7 @@ function renderKpis(){
     const enB=Object.values(OCC.b).reduce((a,o)=>a+o.sur.stock+o.calle.stock+o.norte.stock,0);
     items.push(['Stock total',OCC.total,'ficha de pila · '+fmt(API.data().length)+' artículos'],
       ['En bloques',enB,'según ficha de pila'],['Ocupación relevada',(pos?Math.round(u/pos*100):0)+'%',fmt(u)+' ocupados · '+fmt(Math.max(0,pos-u))+' libres de '+fmt(pos)],
-      ['En racks',OCC.rack,'Mapa Racks'],['En punteras',OCC.punt,'parrillas'],
+      ['En racks',OCC.rack,'Mapa Racks'],
       ['A reubicar',OCC.fuera.stock,OCC.fuera.arts?OCC.fuera.arts+' arts fuera del plano':'todo en el plano'],
       ['Sin ubicación',OCC.sin.stock,OCC.sin.arts+' arts sin bloque']);
     {const rb=S.blocks.map(b=>({n:b.n,v:rotB(b.n)})).sort((a,b)=>b.v-a.v);if(RP.tot)items.push(['Rotación / mes',RP.tot,'más rotación: '+rb.slice(0,3).filter(x=>x.v>0).map(x=>'B'+x.n+' '+pctR(rotPct(x.v))).join(' · ')])}
@@ -20512,7 +20043,7 @@ function renderRelev(){
     <div class="foot" style="justify-content:flex-end;margin-top:8px"><span class="note" id="rvMsg"></span><button type="button" class="btn pri" id="rvGuardar" style="font-size:1rem;padding:9px 26px">💾 Guardar ${n}${ZL[RZ]}</button></div>`;
 }
 function guardarRelev(){
-  const n=sel,z=RZ,errs=[];let add=0,del=0;
+  const n=sel,z=RZ,errs=[];let add=0,del=0;if(API&&API.audit)API.audit('Relevó posiciones',n+ZL[z]);
   const tareas=[...document.querySelectorAll('#relev input[data-rv]')].map(i=>({art:i.dataset.rv,txt:i.value}));
   const na=v('rvNuevoArt'),np=v('rvNuevoPos');
   if(na){const r=artDe(na);if(!r)errs.push(na+': no existe ese artículo');else if(np)tareas.push({art:String(r.art),txt:(enLado(r.art,n,z).map(cortoDe).join(' ')+' '+np)});else errs.push(na+': faltan las posiciones')}
