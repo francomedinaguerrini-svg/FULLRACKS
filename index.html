@@ -19572,7 +19572,7 @@ header.top{gap:8px 24px} header.top h1{font-size:1.5rem}
 #relev input.rvpos{width:100%;min-width:180px;font-family:var(--mono);padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)} #relev input.rvpos:focus{outline:2px solid var(--c1);border-color:var(--c1)}
 #disBl table{width:100%;border-collapse:collapse;margin-top:8px}#disBl td,#disBl th{border-bottom:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
 #disBl .dchip{display:inline-flex;align-items:center;gap:4px;font-size:.78rem;padding:2px 4px 2px 8px;margin:0 4px 4px 0;border-radius:10px;background:var(--c1-soft);color:var(--fg)}
-#disBl .dchip button{border:0;background:none;cursor:pointer;color:var(--muted);font-size:.9rem;padding:0 4px;line-height:1}#disBl select{max-width:100%;font:inherit;font-size:.8rem;padding:3px}
+#disBl .dchip button{border:0;background:none;cursor:pointer;color:var(--muted);font-size:.9rem;padding:0 4px;line-height:1}#disBl input[type=search]{width:100%;max-width:240px;font:inherit;font-size:.8rem;padding:4px 6px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--fg)}
 #relev .tag{display:inline-block;font-size:.68rem;padding:1px 6px;border-radius:8px;background:var(--floor);white-space:nowrap}
 details.adv.panel>summary{font-size:1rem}
 .cell.sel{background:#7f97ae}
@@ -20397,9 +20397,10 @@ function listaDisenos(){const s=new Set();try{if(API)API.data().forEach(r=>{cons
 function renderDisBl(){const el=document.getElementById('disBl');if(!el)return;
   const L=listaDisenos(),conCalle=S.blocks.some(b=>cuenta(b).calle.pos>0),zs=['sur','norte'].concat(conCalle?['calle']:[]);
   const celda=(b,z)=>{const kk=cuenta(b)[z];if(!kk.pos&&!kk.sel)return '<td style="color:var(--muted)">—</td>';const ya=disDe(b,z);
-    return `<td>${ya.map((d,i)=>`<span class="dchip">${esc(d)}<button type="button" data-disdel="${b.n}|${z}|${i}" title="Sacar">×</button></span>`).join('')}<div><select data-disadd="${b.n}|${z}"><option value="">+ agregar diseño…</option>${L.filter(d=>!ya.includes(d)).map(d=>`<option value="${esc(d)}">${d==='RACKS'?'🗄️ RACKS':esc(d)}</option>`).join('')}</select></div></td>`};
+    return `<td>${ya.map((d,i)=>`<span class="dchip">${esc(d)}<button type="button" data-disdel="${b.n}|${z}|${i}" title="Sacar">×</button></span>`).join('')}<div><input type="search" list="disList" data-disadd="${b.n}|${z}" placeholder="🔍 buscar diseño…" autocomplete="off"></div></td>`};
   el.innerHTML=`<div class="note" style="margin-top:6px">Elegí qué diseños van en cada medio bloque (y <b>RACKS</b> si en ese lado hay racks). Se imprimen en el plano y en la tabla de la 🖨️ Hoja de la nave. ${L.length?'':'(No hay diseños cargados en la base del WMS.)'}</div>
-    <table><thead><tr><th style="width:90px">Bloque</th>${zs.map(z=>`<th>${ZN[z]}</th>`).join('')}</tr></thead><tbody>${S.blocks.map(b=>`<tr><td><b>Bloque ${b.n}</b></td>${zs.map(z=>celda(b,z)).join('')}</tr>`).join('')}</tbody></table>`}
+    <table><thead><tr><th style="width:90px">Bloque</th>${zs.map(z=>`<th>${ZN[z]}</th>`).join('')}</tr></thead><tbody>${S.blocks.map(b=>`<tr><td><b>Bloque ${b.n}</b></td>${zs.map(z=>celda(b,z)).join('')}</tr>`).join('')}</tbody></table>
+    <datalist id="disList">${L.map(d=>`<option value="${esc(d)}">`).join('')}</datalist>`}
 function disSet(n,z,arr){const b=blk_(n);if(!b)return;b.dis=b.dis||{};b.dis[z]=arr;save();renderDisBl()}
 // ===== Hojas para relevar a mano (medio bloque, bloque, nave) =====
 const HOJA_CSS='@page{size:A4 landscape;margin:8mm}body{font-family:Arial,sans-serif;color:#111;font-size:10px;margin:0}h1{font-size:16px;margin:0}h2{font-size:12px;margin:8px 0 4px}'+
@@ -20589,7 +20590,10 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{
   const el=e.target;
-  if(el.dataset&&el.dataset.disadd!=null){const [n,z]=el.dataset.disadd.split('|'),d=el.value;if(!d)return;const b=blk_(+n),ya=disDe(b,z);if(!ya.includes(d))disSet(+n,z,ya.concat([d]));return}
+  if(el.dataset&&el.dataset.disadd!=null){const [n,z]=el.dataset.disadd.split('|'),q=el.value.trim().toUpperCase();if(!q)return;
+    const d=listaDisenos().find(x=>x.toUpperCase()===q);if(!d){el.value='';return msg('"'+q+'" no está en la lista de diseños')}
+    const b=blk_(+n),ya=disDe(b,z);if(!ya.includes(d))disSet(+n,z,ya.concat([d]));else el.value='';
+    const ni=document.querySelector(`[data-disadd="${n}|${z}"]`);if(ni)ni.focus();return}
   if(el.id==='cfAlm'){CF.alm=el.value;CF.n=0;CF.b=mejorBloque(CF.alm,CF.z,1,CF.b);return renderCod()}
   if(el.id==='cfB'){CF.b=+el.value;CF.n=0;sel=CF.b;renderCod();renderNave();return renderFicha()}
   if(el.id==='cfZ'){CF.z=el.value;CF.n=0;return renderCod()}
