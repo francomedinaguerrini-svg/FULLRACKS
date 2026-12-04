@@ -1787,6 +1787,7 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
       <select id="dot-f-prov" onchange="renderDOTs()" style="flex:1;padding:8px;border:1px solid #d2d2d7;border-radius:10px;font-size:12px;background:#fff;outline:none;min-width:120px">
         <option value="">Todos los proveedores</option>
       </select>
+      <select id="dot-f-ing" onchange="renderDOTs()" style="flex:1;padding:8px;border:1px solid #d2d2d7;border-radius:10px;font-size:12px;background:#fff;outline:none;min-width:150px"><option value="">Último ingreso: todos</option></select>
     </div>
 
     <div id="dot-lista"></div>
@@ -11897,13 +11898,24 @@ function renderDOTs(){
 
   const _bn=document.getElementById('dot-mh-banner'); if(_bn) _bn.innerHTML=mhBannerHTML();
   const MH=mhGet();
+  // año del último ingreso de cada artículo (según los listados cargados)
+  const anioIng = r=>{ const x=MH&&MH.arts[String(r.art)]; return (x&&x.ing.length)?String(mhAnio(x.ing[x.ing.length-1][0])):'sin'; };
+  const selIng=document.getElementById('dot-f-ing');
+  if(selIng){ const act=selIng.value, cnt={}; artsValidos.forEach(r=>{ const k=anioIng(r); cnt[k]=(cnt[k]||0)+1; });
+    const ks=Object.keys(cnt).filter(k=>k!=='sin').sort().reverse();
+    selIng.innerHTML='<option value="">Último ingreso: todos</option>'+ks.map(k=>'<option value="'+k+'">Último ingreso en '+k+' · '+cnt[k]+' art.</option>').join('')+(cnt.sin?'<option value="sin">Sin ingresos registrados · '+cnt.sin+' art.</option>':'');
+    selIng.value=act; selIng.style.display=MH?'':'none'; }
+  const fIng=selIng&&MH?selIng.value:'';
+  if(fIng) lista = lista.filter(r=>anioIng(r)===fIng);
   if(_dotFiltro==='difIng' && MH) lista = lista.filter(r=>{ const c=mhComparar(r, dots[r.art]||[], MH); return c && c.alerta; });
   const el = document.getElementById('dot-lista');
   if(!lista.length){ el.innerHTML='<div class="empty">Sin artículos</div>'; return; }
+  const _uni=lista.reduce((t,r)=>t+(+r.stock||0),0);
+  const _res='<div style="font-size:12px;color:#6e6e73;margin:2px 2px 8px"><b style="color:#1d1d1f">'+lista.length+'</b> artículo(s) · <b style="color:#1d1d1f">'+_uni.toLocaleString('es-AR')+'</b> unidades'+(fIng?(fIng==='sin'?' sin ingresos registrados':' con último ingreso en <b style="color:#1d1d1f">'+fIng+'</b>'):'')+(lista.length>200?' · se muestran 200':'')+'</div>';
 
   const años = [2020,2021,2022,2023,2024,2025,2026];
 
-  el.innerHTML = lista.slice(0,200).map(r=>{
+  el.innerHTML = _res + lista.slice(0,200).map(r=>{
     const artDots = dots[r.art]||[];
     const peorEstado = artDots.length ? artDots.reduce((peor,d)=>{
       const e=getDotEstado(d.anio);
@@ -11911,7 +11923,7 @@ function renderDOTs(){
     },'ok') : 'sinDOT';
 
     const dotSummary = artDots.length
-      ? artDots.map(d=>`<span class="dot-badge ${getDotEstado(d.anio)}">${d.anio}w${d.semana||'?'} · ${d.unidades}u</span>`).join(' ')
+      ? artDots.slice().sort((a,b)=>a.anio-b.anio||(a.semana||0)-(b.semana||0)).map(d=>`<span class="dot-badge ${getDotEstado(d.anio)}" title="Semana ${d.semana||'?'} de ${d.anio}">DOT ${dotCodigo(d)} · ${d.unidades}u</span>`).join(' ')
       : '<span style="font-size:11px;color:#d2d2d7">Sin DOT cargado</span>';
 
     return `<div class="dot-card" id="dotc-${r.art}">
@@ -11926,7 +11938,14 @@ function renderDOTs(){
         <span style="color:#86868b;font-size:12px;margin-left:4px">▼</span>
       </div>
       <div class="dot-card-body" id="dotb-${r.art}">
-        <div style="font-size:11px;color:#86868b;margin-bottom:8px">Cargá los DOTs por año:</div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #f0f0f0">
+          <span style="font-size:11px;color:#86868b;font-weight:600">Como dice la cubierta:</span>
+          <input id="dotq-${r.art}" placeholder="DOT ej. 1023" inputmode="numeric" maxlength="4" style="width:110px;padding:7px 9px;border:1px solid #d2d2d7;border-radius:8px;font-size:14px;font-family:monospace" onkeydown="if(event.key==='Enter')document.getElementById('dotqu-${r.art}').focus()">
+          <input id="dotqu-${r.art}" type="number" placeholder="Unidades" style="width:100px;padding:7px 9px;border:1px solid #d2d2d7;border-radius:8px;font-size:14px" onkeydown="if(event.key==='Enter')guardarDOTCodigo(${r.art})">
+          <button onclick="guardarDOTCodigo(${r.art})" style="padding:7px 12px;background:#0071e3;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer">💾 Agregar</button>
+          <span style="font-size:11px;color:#86868b">4 números: semana + año (1023 = semana 10 de 2023)</span>
+        </div>
+        <div style="font-size:11px;color:#86868b;margin-bottom:8px">O por año:</div>
         ${años.map(anio=>{
           const estado = getDotEstado(anio);
           const existing = artDots.find(d=>d.anio===anio);
@@ -11969,6 +11988,23 @@ function guardarDOT(artId, anio){
   showToast('✅ DOT '+anio+' guardado');
 }
 
+// DOT de 4 dígitos: SSAA (semana + año). "1023" = semana 10 de 2023
+function dotCodigo(d){ var yy=String(d.anio).slice(-2); return d.semana ? String(d.semana).padStart(2,'0')+yy : '??'+yy; }
+function guardarDOTCodigo(artId){
+  var c=(document.getElementById('dotq-'+artId)?.value||'').replace(/\D/g,''), u=parseInt(document.getElementById('dotqu-'+artId)?.value||0);
+  if(c.length!==4){ showToast('❌ El DOT son 4 números: semana y año (ej. 1023)'); return; }
+  var sem=parseInt(c.slice(0,2),10), anio=2000+parseInt(c.slice(2),10);
+  if(sem<1||sem>53){ showToast('❌ La semana tiene que ser de 01 a 53'); return; }
+  if(anio>new Date().getFullYear()){ showToast('❌ Ese año todavía no llegó: revisá el DOT'); return; }
+  if(!u){ showToast('❌ Ingresá las unidades'); return; }
+  var dots=getDotData(); if(!dots[artId]) dots[artId]=[];
+  var i=dots[artId].findIndex(function(d){ return d.anio===anio && (+d.semana||0)===sem; });
+  if(i>=0) dots[artId][i].unidades=u; else dots[artId].push({anio:anio, semana:sem, unidades:u});
+  saveDotData(dots); renderDOTs();
+  var card=document.getElementById('dotc-'+artId); if(card) card.classList.add('open');
+  setTimeout(function(){ var q=document.getElementById('dotq-'+artId); if(q) q.focus(); },30);
+  showToast('✅ DOT '+c+' · '+u+' un.');
+}
 function borrarDOT(artId, anio){
   const dots = getDotData();
   if(!dots[artId]) return;
