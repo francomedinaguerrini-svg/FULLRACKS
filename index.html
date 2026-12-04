@@ -19570,6 +19570,9 @@ header.top{gap:8px 24px} header.top h1{font-size:1.5rem}
 #relev table{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:8px} #relev th{text-align:left;font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border-bottom:1px solid var(--line);padding:6px 6px}
 #relev td{border-bottom:1px solid var(--line);padding:6px 6px;vertical-align:middle} #relev tr.ok td{background:color-mix(in srgb,var(--c1) 6%,transparent)}
 #relev input.rvpos{width:100%;min-width:180px;font-family:var(--mono);padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)} #relev input.rvpos:focus{outline:2px solid var(--c1);border-color:var(--c1)}
+#disBl table{width:100%;border-collapse:collapse;margin-top:8px}#disBl td,#disBl th{border-bottom:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
+#disBl .dchip{display:inline-flex;align-items:center;gap:4px;font-size:.78rem;padding:2px 4px 2px 8px;margin:0 4px 4px 0;border-radius:10px;background:var(--c1-soft);color:var(--fg)}
+#disBl .dchip button{border:0;background:none;cursor:pointer;color:var(--muted);font-size:.9rem;padding:0 4px;line-height:1}#disBl select{max-width:100%;font:inherit;font-size:.8rem;padding:3px}
 #relev .tag{display:inline-block;font-size:.68rem;padding:1px 6px;border-radius:8px;background:var(--floor);white-space:nowrap}
 details.adv.panel>summary{font-size:1rem}
 .cell.sel{background:#7f97ae}
@@ -19626,6 +19629,7 @@ details.adv.panel>summary{font-size:1rem}
     <span class="legend" id="rotLegend" hidden><span><i class="sw" style="background:rgb(70 80 95 / .25)"></i>menos de 3%</span><span><i class="sw" style="background:rgb(70 80 95 / .5)"></i>3–8%</span><span><i class="sw" style="background:rgb(70 80 95 / .8)"></i>8% o más de la rotación de la nave</span><span class="note" data-rl></span></span>
     <span class="legend" id="ocuLegend"><span><i class="sw" style="border:3px solid #8e44c9"></i>Coincide con la búsqueda / pedido</span><span class="note">Ocupado = lo que relevaste y cargaste en el plano</span></span>
   </div>
+  <details class="adv panel" id="disDet"><summary>🏷️ Diseños por bloque (salen en la hoja de la nave)</summary><div id="disBl"></div></details>
   <section class="plan" aria-label="Plano de la nave"><div class="nave" id="nave"></div></section>
   <section class="panel" id="relev"></section>
   <details class="adv panel" id="armadoDet"><summary>⚙️ Armado del bloque y ajustes de la nave</summary>
@@ -20269,7 +20273,7 @@ function renderCfgs(){
 }
 function renderVista(){const bar=document.getElementById('vistaBar');bar.hidden=!API;document.getElementById('infBtn').hidden=!API;document.querySelectorAll('[data-vista]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.vista===vista));document.getElementById('ocuLegend').hidden=vista!=='ocu';{const rl=document.getElementById('rotLegend');if(rl){rl.hidden=vista!=='rot';if(vista==='rot'&&OCC)rl.querySelector('[data-rl]').textContent=`Rotación total ${fmt(RP.tot)} un./mes · en bloques ${pctR(rotPct(S.blocks.reduce((a,b)=>a+rotB(b.n),0)))} · Mapa Racks ${pctR(rotPct(RP.rack))} · punteras ${pctR(rotPct(RP.punt))}${RP.fuera?' · fuera del plano '+pctR(rotPct(RP.fuera)):''}`}}
   document.getElementById('opsPanel').hidden=!API;if(API){document.getElementById('codigos').innerHTML=codigosDestino().map(c=>`<option value="${esc(c)}">`).join('');document.getElementById('opsInfo').textContent=fmt(API.data().length)+' artículos en el WMS'}}
-function renderAll(){renderVista();renderRelev();renderCod();renderRot();renderReub();renderPedidos();renderKpis();renderNave();renderFicha();renderNaveDims();renderCfgs()}
+function renderAll(){renderDisBl();renderVista();renderRelev();renderCod();renderRot();renderReub();renderPedidos();renderKpis();renderNave();renderFicha();renderNaveDims();renderCfgs()}
 window.planoRefrescar=function(){calcOcc();renderAll()};
 // ----- Para la recepción de descargas del WMS -----
 window.planoBloques=function(){return S.blocks.map(b=>b.n)};
@@ -20386,6 +20390,17 @@ function guardarRelev(){
   const m=document.getElementById('rvMsg');if(m){m.textContent=txt;m.style.color=errs.length?'#a95450':''}
   API.toast(errs.length?'Guardado con avisos: revisá debajo de la tabla':txt);
 }
+// ===== Diseños asignados a mano por bloque / medio bloque (para la hoja de la nave) =====
+function disDe(b,z){return (b&&b.dis&&b.dis[z])||[]}
+function listaDisenos(){const s=new Set();try{if(API)API.data().forEach(r=>{const d=String(r.diseno||'').trim();if(d)s.add(d)})}catch(e){}
+  S.blocks.forEach(b=>ZS.forEach(z=>disDe(b,z).forEach(d=>s.add(d))));s.delete('RACKS');return ['RACKS'].concat([...s].sort((a,b)=>a.localeCompare(b,'es')))}
+function renderDisBl(){const el=document.getElementById('disBl');if(!el)return;
+  const L=listaDisenos(),conCalle=S.blocks.some(b=>cuenta(b).calle.pos>0),zs=['sur','norte'].concat(conCalle?['calle']:[]);
+  const celda=(b,z)=>{const kk=cuenta(b)[z];if(!kk.pos&&!kk.sel)return '<td style="color:var(--muted)">—</td>';const ya=disDe(b,z);
+    return `<td>${ya.map((d,i)=>`<span class="dchip">${esc(d)}<button type="button" data-disdel="${b.n}|${z}|${i}" title="Sacar">×</button></span>`).join('')}<div><select data-disadd="${b.n}|${z}"><option value="">+ agregar diseño…</option>${L.filter(d=>!ya.includes(d)).map(d=>`<option value="${esc(d)}">${d==='RACKS'?'🗄️ RACKS':esc(d)}</option>`).join('')}</select></div></td>`};
+  el.innerHTML=`<div class="note" style="margin-top:6px">Elegí qué diseños van en cada medio bloque (y <b>RACKS</b> si en ese lado hay racks). Se imprimen en el plano y en la tabla de la 🖨️ Hoja de la nave. ${L.length?'':'(No hay diseños cargados en la base del WMS.)'}</div>
+    <table><thead><tr><th style="width:90px">Bloque</th>${zs.map(z=>`<th>${ZN[z]}</th>`).join('')}</tr></thead><tbody>${S.blocks.map(b=>`<tr><td><b>Bloque ${b.n}</b></td>${zs.map(z=>celda(b,z)).join('')}</tr>`).join('')}</tbody></table>`}
+function disSet(n,z,arr){const b=blk_(n);if(!b)return;b.dis=b.dis||{};b.dis[z]=arr;save();renderDisBl()}
 // ===== Hojas para relevar a mano (medio bloque, bloque, nave) =====
 const HOJA_CSS='@page{size:A4 landscape;margin:8mm}body{font-family:Arial,sans-serif;color:#111;font-size:10px;margin:0}h1{font-size:16px;margin:0}h2{font-size:12px;margin:8px 0 4px}'+
   '.top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #111;padding-bottom:4px;margin-bottom:6px}.firma{font-size:11px}'+
@@ -20441,7 +20456,7 @@ const HOJA_LEY='<div class="ley">Cada casillero = 1 lugar (columna-fila). <i sty
 function hojaBloqueHTML(n,z){
   calcOcc();const B=blk_(n),k=cuenta(B);
   const zs=z?[z]:['sur','norte'].concat(k.calle.pos?['calle']:[]);
-  const partes=zs.map((zz,i)=>`<div class="${i?'pb':''}">${hojaCab('Bloque '+n+' · '+ZN[zz]+(zz!=='calle'?' ('+n+ZL[zz]+')':''))}<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-bottom:4px"><div>${resumenLado(B,zz)} · ${fmt(k[zz].pos)} lugares · ocupados hoy en el plano: ${OCC?fmt(OCC.b[n][zz].codPos):0}<br><span style="color:#555">Columna 1 = pegada a la calle central · fila 1 = del lado de los portones</span></div>${hojaMini(n,zz)}</div>${hojaLado(n,zz)}${HOJA_LEY}</div>`).join('');
+  const partes=zs.map((zz,i)=>`<div class="${i?'pb':''}">${hojaCab('Bloque '+n+' · '+ZN[zz]+(zz!=='calle'?' ('+n+ZL[zz]+')':''))}<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-bottom:4px"><div>${disDe(B,zz).length?'<b>Diseños: '+disDe(B,zz).map(esc).join(' · ')+'</b><br>':''}${resumenLado(B,zz)} · ${fmt(k[zz].pos)} lugares · ocupados hoy en el plano: ${OCC?fmt(OCC.b[n][zz].codPos):0}<br><span style="color:#555">Columna 1 = pegada a la calle central · fila 1 = del lado de los portones</span></div>${hojaMini(n,zz)}</div>${hojaLado(n,zz)}${HOJA_LEY}</div>`).join('');
   return '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Relevamiento bloque '+n+(z?' '+ZN[z]:'')+'</title><style>'+HOJA_CSS+'</style></head><body>'+partes+
     '<div class="pb">'+hojaCab('Bloque '+n+(z?' · '+ZN[z]:'')+' · ficha de pila')+hojaFicha(n,zs)+'</div>'+
     '<scr'+'ipt>setTimeout(function(){window.print()},400)<'+'/scr'+'ipt></body></html>';
@@ -20451,15 +20466,19 @@ function hojaNaveHTML(){
   let svg=`<svg viewBox="0 0 ${W} ${H+4}" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Arial" font-size="10"><rect x="0" y="0" width="${W}" height="${H}" fill="#fff" stroke="#111" stroke-width="2"/>`;
   svg+=`<rect x="0" y="0" width="${S.prep*sc}" height="${H}" fill="#f1f1f1"/><text x="${S.prep*sc/2}" y="${H/2}" text-anchor="middle" fill="#555">Prep.</text>`;
   S.blocks.forEach((b,i)=>{const x=(S.prep+i*(g.L+gp))*sc,w=g.L*sc,k=cuenta(b);
-    ['sur','calle','norte'].forEach(z=>{const [y,h]=zy[z];if(!k[z].pos){svg+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fbfbfb" stroke="#ccc"/>`;return}
-      const t=tipoL(b,z);svg+=`<rect x="${x+1}" y="${y+1}" width="${w-2}" height="${h-2}" fill="${t==='RACK'?'#e9f0f7':t==='PALLET'?'#f6efe3':'#f0eeea'}" stroke="#777"/>`+
-        `<text x="${x+w/2}" y="${y+14}" text-anchor="middle" font-weight="bold">${b.n}${ZL[z]}</text><text x="${x+w/2}" y="${y+27}" text-anchor="middle" fill="#555" font-size="9">${fmt(k[z].pos)} lug.</text>`});
+    ['sur','calle','norte'].forEach(z=>{const [y,h]=zy[z];const soloSel=!k[z].pos&&k[z].sel&&disDe(b,z).length;if(!k[z].pos&&!soloSel){svg+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fbfbfb" stroke="#ccc"/>`;return}
+      const t=tipoL(b,z);svg+=`<rect x="${x+1}" y="${y+1}" width="${w-2}" height="${h-2}" fill="${soloSel?'#e3e6f0':t==='RACK'?'#e9f0f7':t==='PALLET'?'#f6efe3':'#f0eeea'}" stroke="#777"/>`+
+        `<text x="${x+w/2}" y="${y+14}" text-anchor="middle" font-weight="bold">${b.n}${ZL[z]}</text><text x="${x+w/2}" y="${y+27}" text-anchor="middle" fill="#555" font-size="9">${soloSel?'rack selectivo':fmt(k[z].pos)+' lug.'}</text>`;
+      const ds=disDe(b,z),maxL=Math.max(0,Math.floor((h-40)/11)),cab=w/5.2,cut=s=>s.length>cab?s.slice(0,Math.max(1,Math.floor(cab)-1))+'…':s;
+      if(ds.length&&maxL){const vis=ds.length>maxL?ds.slice(0,maxL-1):ds;vis.forEach((d,j)=>{svg+=`<text x="${x+w/2}" y="${y+42+j*11}" text-anchor="middle" font-size="9" font-weight="bold" fill="#2f3a8a">${esc(cut(d))}</text>`});
+        if(ds.length>vis.length)svg+=`<text x="${x+w/2}" y="${y+42+vis.length*11}" text-anchor="middle" font-size="9" fill="#555">+${ds.length-vis.length} más</text>`}});
   });
   svg+='</svg>';
   const rows=S.blocks.map(b=>{const k=cuenta(b),o=OCC?OCC.b[b.n]:null,c=z=>k[z].pos?`${fmt(o?o[z].codPos:0)} / ${fmt(k[z].pos)}`:'—';
-    return `<tr><td><b>Bloque ${b.n}</b></td><td>${resumenLado(b,'sur')}</td><td>${c('sur')}</td><td>${resumenLado(b,'norte')}</td><td>${c('norte')}</td><td style="height:9mm"></td><td></td><td></td></tr>`}).join('');
+    const dz=z=>{const d=disDe(b,z);return d.length?'<b>'+d.map(esc).join(' · ')+'</b>':''};
+    return `<tr><td><b>Bloque ${b.n}</b></td><td>${resumenLado(b,'sur')}</td><td>${c('sur')}</td><td>${dz('sur')}</td><td>${resumenLado(b,'norte')}</td><td>${c('norte')}</td><td>${dz('norte')}</td><td style="height:9mm"></td><td></td><td></td></tr>`}).join('');
   return '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Relevamiento nave</title><style>'+HOJA_CSS+'</style></head><body>'+hojaCab('Nave · vista general (bloques 1 a '+S.blocks.length+')')+svg+
-    `<h2>Control por bloque</h2><table class="l"><tr><th>Bloque</th><th>Sur · armado</th><th>Sur · ocupados / lugares</th><th>Norte · armado</th><th>Norte · ocupados / lugares</th><th style="width:12%">Relevado Sur ✓</th><th style="width:12%">Relevado Norte ✓</th><th style="width:22%">Observaciones</th></tr>${rows}</table>`+
+    `<h2>Control por bloque</h2><table class="l"><tr><th>Bloque</th><th>Sur · armado</th><th>Sur · ocupados / lugares</th><th style="width:13%">Sur · diseños</th><th>Norte · armado</th><th>Norte · ocupados / lugares</th><th style="width:13%">Norte · diseños</th><th style="width:8%">Relevado Sur ✓</th><th style="width:8%">Relevado Norte ✓</th><th style="width:14%">Observaciones</th></tr>${rows}</table>`+
     '<div class="ley">Ocupados = lo cargado hoy en el plano. Para relevar cada lado, imprimí la hoja de medio bloque desde la ficha del bloque.</div>'+
     '<scr'+'ipt>setTimeout(function(){window.print()},400)<'+'/scr'+'ipt></body></html>';
 }
@@ -20509,6 +20528,7 @@ document.addEventListener('click',e=>{
       ['PALLET','RACK'].filter(x=>x!==t).map(x=>`<button type="button" class="cm-lado" data-cm="T:${x}">Armar todo el ${z==='calle'?'lado de la calle':ZN[z]} en ${x==='RACK'?'racks':'pallets'}</button>`).join('');
     m.hidden=false;const R=fc.getBoundingClientRect();m.style.left=Math.min(R.left,innerWidth-m.offsetWidth-8)+'px';m.style.top=(R.bottom+4+m.offsetHeight>innerHeight?R.top-m.offsetHeight-4:R.bottom+4)+'px';tip.hidden=true;return}
   if(!e.target.closest('#cellMenu')){const m=document.getElementById('cellMenu');if(m)m.hidden=true}
+  const dd=e.target.closest('[data-disdel]'); if(dd){const [n,z,i]=dd.dataset.disdel.split('|'),ya=disDe(blk_(+n),z).slice();ya.splice(+i,1);return disSet(+n,z,ya)}
   const de=e.target.closest('[data-est]'); if(de){brush=de.dataset.est;document.querySelectorAll('[data-est]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.est===brush));return}
   if(id==='dAplicar'){
     const b=blk_(sel),zo=v('dZona'),est=brush,pat=document.getElementById('dPas').checked;
@@ -20569,6 +20589,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{
   const el=e.target;
+  if(el.dataset&&el.dataset.disadd!=null){const [n,z]=el.dataset.disadd.split('|'),d=el.value;if(!d)return;const b=blk_(+n),ya=disDe(b,z);if(!ya.includes(d))disSet(+n,z,ya.concat([d]));return}
   if(el.id==='cfAlm'){CF.alm=el.value;CF.n=0;CF.b=mejorBloque(CF.alm,CF.z,1,CF.b);return renderCod()}
   if(el.id==='cfB'){CF.b=+el.value;CF.n=0;sel=CF.b;renderCod();renderNave();return renderFicha()}
   if(el.id==='cfZ'){CF.z=el.value;CF.n=0;return renderCod()}
