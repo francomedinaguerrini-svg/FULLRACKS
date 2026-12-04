@@ -2119,6 +2119,9 @@ function wmsVerMemoria(){
 // Nosotros somos la sucursal 1: entra lo que va A=1 desde otra; sale lo que va de 1 a otra + las ventas de la suc 1.
 // Se guardan solo los resultados por artículo (no los listados), para no llenar la memoria.
 var MH_SUC = 1, MH_DIAS_ACT = 90;
+// Sucursales cuyo envío a la 1 es un TRASPASO (gomas que ya estaban, figuraban en otra sucursal) y no un ingreso nuevo
+function mhTras(){ try{ var c=JSON.parse(localStorage.getItem('wms_mh_cfg')||'null'); if(c&&Array.isArray(c.traspaso)) return c.traspaso.map(Number); }catch(e){} return [10]; }
+function mhSetTras(txt){ var L=String(txt||'').split(/[^0-9]+/).filter(Boolean).map(Number); try{ localStorage.setItem('wms_mh_cfg', JSON.stringify({traspaso:L})); }catch(e){} _mhCache=null; mhRender(); try{ renderDOTs(); }catch(e){} }
 // Se guardan los movimientos compactos (no los listados): ingresos por artículo y salidas por día.
 // Al cargar listados nuevos se reemplaza solo el período que cubren; lo anterior se conserva.
 function mhRaw(){ try{ var R=JSON.parse(localStorage.getItem('wms_mov_hist')||'null'); return R&&R.v===2?R:null; }catch(e){ return null; } }
@@ -2127,7 +2130,7 @@ function mhDec(arr){ var m={}, d=0; for(var i=0;i+1<(arr||[]).length;i+=2){ d+=a
 var _mhCache=null;
 function mhGet(){ var R=mhRaw(); if(!R) return null; if(_mhCache && _mhCache.ts===R.ts) return _mhCache; _mhCache=mhCalcular(R); return _mhCache; }
 function mhCalcular(R){
-  var HOY=mhHoy(), venCov=R.cov.ven, hayVentas=!!venCov, W0=hayVentas?venCov[0]:Infinity, arts={}, todos={};
+  var TR=mhTras(), HOY=mhHoy(), venCov=R.cov.ven, hayVentas=!!venCov, W0=hayVentas?venCov[0]:Infinity, arts={}, todos={};
   [R.ing,R.tr,R.ven].forEach(function(o){ Object.keys(o).forEach(function(a){ todos[a]=1; }); });
   var fmin=Infinity, fmax=0; Object.keys(R.cov).forEach(function(k){ fmin=Math.min(fmin,R.cov[k][0]); fmax=Math.max(fmax,R.cov[k][1]); });
   Object.keys(todos).forEach(function(a){
@@ -2135,9 +2138,12 @@ function mhCalcular(R){
     Object.keys(T).forEach(function(d){ S[d]=(S[d]||0)+T[d]; }); Object.keys(V).forEach(function(d){ S[d]=(S[d]||0)+V[d]; });
     var dias=Object.keys(S).map(Number).filter(function(d){ return d>=W0 && S[d]>0; }).sort(function(x,y){ return x-y; });
     var salTot=Object.keys(S).reduce(function(t,d){ return t+(+d>=(hayVentas?W0:0)?S[d]:0); },0);
-    var r={ ing:I, nIng:I.length, ingTot:I.reduce(function(t,x){ return t+x[1]; },0), salTot:salTot, ultSal:dias.length?dias[dias.length-1]:null, q:[] };
+    var IR=I.filter(function(x){ return TR.indexOf(x[2])<0; }), IT=I.filter(function(x){ return TR.indexOf(x[2])>=0; });
+    var r={ ing:I, nIng:IR.length, nTras:IT.length, ingTot:IR.reduce(function(t,x){ return t+x[1]; },0), trasTot:IT.reduce(function(t,x){ return t+x[1]; },0),
+      ultIng:IR.length?IR[IR.length-1]:null, ultTras:IT.length?IT[IT.length-1]:null, salTot:salTot, ultSal:dias.length?dias[dias.length-1]:null, q:[] };
     var fi=I.map(function(x){ return x[0]; }).filter(function(v,i,arr){ return arr.indexOf(v)===i; });
-    if(fi.length>=2){ var gs=0; for(var i=1;i<fi.length;i++) gs+=fi[i]-fi[i-1]; r.cadaIng=Math.round(gs/(fi.length-1)); }
+    var fr=IR.map(function(x){ return x[0]; }).filter(function(v,i,arr){ return arr.indexOf(v)===i; });
+    if(fr.length>=2){ var gs=0; for(var i=1;i<fr.length;i++) gs+=fr[i]-fr[i-1]; r.cadaIng=Math.round(gs/(fr.length-1)); }
     if(hayVentas && dias.length>=6){
       var gaps=[]; for(var j=1;j<dias.length;j++) gaps.push(dias[j]-dias[j-1]); gaps.sort(function(x,y){ return x-y; });
       var med=gaps[Math.floor(gaps.length/2)], umbral=Math.max(14, 4*med); r.med=med;
@@ -2230,7 +2236,7 @@ function mhFifo(r, stock){
   return {f:I.length?I[0][0]:null, completo:false};
 }
 function mhEstado(r, st){
-  var hoy=mhHoy(), ult=r.ing&&r.ing.length?r.ing[r.ing.length-1][0]:null;
+  var hoy=mhHoy(), ult=r.ultIng?r.ultIng[0]:null;
   if(r.cortado && st!=null && !(st>0)) return {k:'quebrado', t:'⚠️ Sin stock hace '+r.cortado+' días', c:'#a95450'};
   if(r.cortado && st==null) return {k:'cortado', t:'No sale hace '+r.cortado+' días', c:'#8f7430'};
   if(r.cadaIng && ult!=null && hoy-ult>2*r.cadaIng && !(st>0)) return {k:'atrasado', t:'Reposición atrasada', c:'#8f7430'};
@@ -2250,13 +2256,14 @@ function mhRender(){
   var h='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:17px">📦 Ingresos y quiebres de stock</b>'+
     '<span style="font-size:12px;color:#6e6e73">'+(M?'período '+mhF(M.desde)+' al '+mhF(M.hasta)+' · cargado '+new Date(M.ts).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'')+'</span>'+
     '<span style="margin-left:auto;display:flex;gap:6px"><label style="padding:7px 12px;border:none;border-radius:8px;background:#0071e3;color:#fff;font-size:12px;font-weight:700;cursor:pointer">📥 Cargar listados<input type="file" multiple accept=".xls,.xlsx" style="display:none" onchange="mhProcesar(this.files)"></label>'+
+    '<span style="font-size:12px;color:#6e6e73;display:flex;align-items:center;gap:4px" title="Lo que llega de estas sucursales se muestra como traspaso (gomas que ya estaban), no como ingreso nuevo">Traspaso desde suc <input value="'+mhTras().join(', ')+'" onchange="mhSetTras(this.value)" style="width:60px;padding:5px 7px;border:1px solid #d2d2d7;border-radius:8px;font-size:12px"></span>'+
     (M?'<button onclick="mhExcel()" style="padding:7px 12px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;font-size:12px;cursor:pointer">📥 Excel</button>':'')+
     '<button onclick="document.getElementById(\'mh-modal\').remove()" style="padding:7px 12px;border:none;border-radius:8px;background:#1d1d1f;color:#fff;font-size:12px;cursor:pointer">Cerrar</button></span></div>';
-  if(!M){ el.innerHTML=h+'<div style="background:#fff;border-radius:12px;padding:20px;font-size:13px;line-height:1.7">Elegí <b>todos los listados juntos</b> (cada trimestre: lo nuevo reemplaza solo su período y lo anterior se conserva) (podés seleccionar varios a la vez):<br>· <b>Remitos uso interno</b> de las sucursales que nos mandan (ej. suc 4 y Luján) y los de la suc 1 a otras sucursales.<br>· <b>Remitos a clientes</b> de la suc 1 (CptesPila).<br>El WMS reconoce solo cada archivo. Si un remito aparece en dos listados no se cuenta dos veces. Se guardan solo los resultados por artículo.</div>'; return; }
+  if(!M){ el.innerHTML=h+'<div style="background:#fff;border-radius:12px;padding:20px;font-size:13px;line-height:1.7">Elegí <b>todos los listados juntos</b> (cada trimestre: lo nuevo reemplaza solo su período y lo anterior se conserva) (podés seleccionar varios a la vez):<br>· <b>Remitos uso interno</b> de las sucursales que nos mandan (ej. suc 4 y Luján) y los de la suc 1 a otras sucursales.<br>· <b>Remitos a clientes</b> de la suc 1 (CptesPila).<br>· Lo que llega de la suc 10 se marca como <b>traspaso</b> (gomas viejas), no como ingreso nuevo.<br>El WMS reconoce solo cada archivo. Si un remito aparece en dos listados no se cuenta dos veces. Se guardan solo los resultados por artículo.</div>'; return; }
   if(_mhVer){ el.innerHTML=h+mhDetalleHTML(_mhVer); return; }
   var q=_mhF.q.toLowerCase(), L=[];
   Object.keys(M.arts).forEach(function(a){ var r=M.arts[a], d=(typeof DATA!=='undefined')?DATA.find(function(x){ return String(x.art)===a; }):null, st=d?(+d.stock||0):null;
-    var ds=d?(d.med+' '+(d.diseno||'')):(M.desc[a]||''), e=mhEstado(r, st), fifo=mhFifo(r, st), ult=r.ing&&r.ing.length?r.ing[r.ing.length-1]:null;
+    var ds=d?(d.med+' '+(d.diseno||'')):(M.desc[a]||''), e=mhEstado(r, st), fifo=mhFifo(r, st), ult=r.ultIng;
     if(q && (a+' '+ds+' '+(d?d.prov:'')).toLowerCase().indexOf(q)<0) return;
     if(_mhF.filtro==='quebrado' && e.k!=='quebrado') return;
     if(_mhF.filtro==='conq' && !r.q.length) return;
@@ -2277,7 +2284,7 @@ function mhRender(){
     L.slice(0,400).map(function(x,i){ var r=x.r, uq=r.q.length?r.q[r.q.length-1]:null;
       return '<tr onclick="_mhVer=\''+x.a+'\';mhRender()" style="cursor:pointer;border-top:1px solid #f0f0f0;'+(i%2?'background:#fafafa':'')+'"><td style="padding:6px 8px;font-weight:700">'+x.a+'</td><td style="padding:6px 8px;white-space:nowrap">'+errEsc(x.ds)+'</td>'+
         '<td style="padding:6px 8px;text-align:right">'+(x.st==null?'<span style="color:#c7c7cc">—</span>':nf(x.st))+'</td>'+
-        '<td style="padding:6px 8px;white-space:nowrap">'+(x.ult?mhF(x.ult[0])+' <span style="color:#86868b">· '+nf(x.ult[1])+' un. de suc '+x.ult[2]+' · hace '+(mhHoy()-x.ult[0])+' d</span>':'<span style="color:#c7c7cc">sin ingresos</span>')+'</td>'+
+        '<td style="padding:6px 8px;white-space:nowrap">'+(x.ult?mhF(x.ult[0])+' <span style="color:#86868b">· '+nf(x.ult[1])+' un. de suc '+x.ult[2]+' · hace '+(mhHoy()-x.ult[0])+' d</span>':'<span style="color:#c7c7cc">sin ingresos</span>')+(r.ultTras?'<div style="font-size:11px;color:#6e6e73">↪ traspaso de suc '+r.ultTras[2]+' el '+mhF(r.ultTras[0])+' · '+nf(r.ultTras[1])+' un.</div>':'')+'</td>'+
         '<td style="padding:6px 8px;white-space:nowrap">'+(r.cadaIng?r.cadaIng+' días':'—')+'</td>'+
         '<td style="padding:6px 8px;white-space:nowrap">'+(x.fifo&&x.fifo.f!=null?(x.fifo.completo?'':'antes del ')+mhF(x.fifo.f):'—')+'</td>'+
         '<td style="padding:6px 8px;text-align:right">'+nf(r.salTot)+'</td>'+
@@ -2294,19 +2301,19 @@ function mhDetalleHTML(a){
   return '<div style="background:#fff;border-radius:12px;padding:14px"><button onclick="_mhVer=null;mhRender()" style="padding:5px 10px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer;font-size:12px">← Volver</button>'+
     '<div style="font-size:16px;font-weight:700;margin:10px 0 2px">'+a+' · '+errEsc(ds)+'</div><div style="font-size:12px;color:#6e6e73">Stock hoy: <b style="color:#1d1d1f">'+(d?nf(d.stock):'—')+'</b>'+(fifo&&fifo.f!=null?' · lo más viejo que queda entró '+(fifo.completo?'el ':'antes del ')+mhF(fifo.f):'')+' · salidas en el período: <b style="color:#1d1d1f">'+nf(r.salTot)+'</b>'+(r.med?' · sale cada '+r.med+' día(s)':'')+'</div>'+
     (function(){ if(!d) return ''; var L=mhLotes(r,+d.stock), dd=(getDotData()[a]||getDotData()[+a]||[]), c=mhComparar(d, dd, M);
-      return '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px;font-size:12.5px"><div style="background:#f5f5f7;border-radius:10px;padding:8px 10px"><b>Debería quedar (según ingresos)</b><br>'+(L.lotes.length?L.lotes.map(function(l){ return mhF(l[0])+' · '+nf(l[1])+' un. de suc '+l[2]; }).join('<br>'):'—')+(L.sinDato?'<br>'+nf(L.sinDato)+' un. de antes del período cargado':'')+'</div>'+
+      return '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px;font-size:12.5px"><div style="background:#f5f5f7;border-radius:10px;padding:8px 10px"><b>Debería quedar (según ingresos)</b><br>'+(L.lotes.length?L.lotes.map(function(l){ return mhF(l[0])+' · '+nf(l[1])+' un. '+(mhTras().indexOf(l[2])>=0?'<b>traspaso</b> de suc '+l[2]+' (gomas viejas)':'de suc '+l[2]); }).join('<br>'):'—')+(L.sinDato?'<br>'+nf(L.sinDato)+' un. de antes del período cargado':'')+'</div>'+
         '<div style="background:#f5f5f7;border-radius:10px;padding:8px 10px"><b>Relevado por el operario (DOT)</b><br>'+(dd.length?dd.map(function(x){ return 'DOT '+(x.semana?'S'+x.semana+'/':'')+x.anio+' · '+nf(x.unidades)+' un.'; }).join('<br>'):'sin relevar')+(c&&c.alerta?'<div style="color:#8f7430;font-weight:600;margin-top:4px">⚠️ '+c.msgs.join('<br>⚠️ ')+'</div>':'')+'</div></div>'; })()+
-    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px"><div><b style="font-size:13px">Últimos ingresos ('+r.nIng+' en total)</b><table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px">'+
-    (r.ing||[]).slice(-15).reverse().map(function(x){ return '<tr style="border-top:1px solid #f0f0f0"><td style="padding:5px 6px">'+mhF(x[0])+'</td><td style="padding:5px 6px;text-align:right;font-weight:600">'+nf(x[1])+' un.</td><td style="padding:5px 6px;color:#86868b">de suc '+x[2]+'</td></tr>'; }).join('')+'</table></div>'+
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px"><div><b style="font-size:13px">Últimos ingresos ('+r.nIng+' en total'+(r.nTras?' + '+r.nTras+' traspaso(s)':'')+')</b><table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px">'+
+    (function(){ var T=mhTras(), all=r.ing||[], last=all.slice(-15), tr=all.slice(0,-15).filter(function(x){return T.indexOf(x[2])>=0;}); return tr.concat(last); })().reverse().map(function(x){ return '<tr style="border-top:1px solid #f0f0f0"><td style="padding:5px 6px">'+mhF(x[0])+'</td><td style="padding:5px 6px;text-align:right;font-weight:600">'+nf(x[1])+' un.</td><td style="padding:5px 6px;color:#86868b">'+(mhTras().indexOf(x[2])>=0?'<b style="color:#8f7430">traspaso</b> de suc ':'de suc ')+x[2]+'</td></tr>'; }).join('')+'</table></div>'+
     '<div><b style="font-size:13px">Quiebres probables ('+r.q.length+')</b><table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px">'+
     (r.q.length?r.q.slice().reverse().map(function(x){ return '<tr style="border-top:1px solid #f0f0f0"><td style="padding:5px 6px">del '+mhF(x[0])+' al '+mhF(x[1])+'</td><td style="padding:5px 6px;text-align:right;font-weight:600;color:#a95450">'+x[2]+' días</td></tr>'; }).join(''):'<tr><td style="padding:6px;color:#86868b">Sin quiebres detectados en el período.</td></tr>')+
     (r.cortado?'<tr><td colspan="2" style="padding:6px;color:#a95450;font-weight:600">No sale desde '+mhF(r.ultSal)+' ('+r.cortado+' días) y no volvió a entrar.</td></tr>':'')+'</table></div></div></div>';
 }
 function mhExcel(){
   try{ var M=mhGet(); if(!M) return;
-    var aoa=[['ARTÍCULO','MEDIDA / DISEÑO','STOCK HOY','ÚLTIMO INGRESO','CANT. ÚLTIMO INGRESO','DESDE SUC.','DÍAS DESDE ÚLTIMO INGRESO','ENTRA CADA (DÍAS)','STOCK QUE QUEDA ENTRÓ','SALIDAS EN EL PERÍODO','QUIEBRES','ÚLTIMO QUIEBRE DESDE','ÚLTIMO QUIEBRE HASTA','DÍAS SIN STOCK (ÚLTIMO)','DÍAS SIN STOCK (TOTAL)','ESTADO']];
-    Object.keys(M.arts).forEach(function(a){ var r=M.arts[a], d=(typeof DATA!=='undefined')?DATA.find(function(x){ return String(x.art)===a; }):null, st=d?+d.stock:null, u=r.ing&&r.ing.length?r.ing[r.ing.length-1]:null, uq=r.q.length?r.q[r.q.length-1]:null, fi=mhFifo(r,st);
-      aoa.push([+a||a, d?(d.med+' '+(d.diseno||'')):(M.desc[a]||''), st, u?mhF(u[0]):'', u?u[1]:'', u?u[2]:'', u?mhHoy()-u[0]:'', r.cadaIng||'', fi&&fi.f!=null?(fi.completo?'':'antes del ')+mhF(fi.f):'', r.salTot, r.q.length, uq?mhF(uq[0]):'', uq?mhF(uq[1]):'', uq?uq[2]:'', r.q.reduce(function(t,x){ return t+x[2]; },0), mhEstado(r,st).t]); });
+    var aoa=[['ARTÍCULO','MEDIDA / DISEÑO','STOCK HOY','ÚLTIMO INGRESO','CANT. ÚLTIMO INGRESO','DESDE SUC.','DÍAS DESDE ÚLTIMO INGRESO','ENTRA CADA (DÍAS)','STOCK QUE QUEDA ENTRÓ','SALIDAS EN EL PERÍODO','QUIEBRES','ÚLTIMO QUIEBRE DESDE','ÚLTIMO QUIEBRE HASTA','DÍAS SIN STOCK (ÚLTIMO)','DÍAS SIN STOCK (TOTAL)','ESTADO','ÚLTIMO TRASPASO','CANT. TRASPASO','TRASPASO DE SUC.']];
+    Object.keys(M.arts).forEach(function(a){ var r=M.arts[a], d=(typeof DATA!=='undefined')?DATA.find(function(x){ return String(x.art)===a; }):null, st=d?+d.stock:null, u=r.ultIng, ut=r.ultTras, uq=r.q.length?r.q[r.q.length-1]:null, fi=mhFifo(r,st);
+      aoa.push([+a||a, d?(d.med+' '+(d.diseno||'')):(M.desc[a]||''), st, u?mhF(u[0]):'', u?u[1]:'', u?u[2]:'', u?mhHoy()-u[0]:'', r.cadaIng||'', fi&&fi.f!=null?(fi.completo?'':'antes del ')+mhF(fi.f):'', r.salTot, r.q.length, uq?mhF(uq[0]):'', uq?mhF(uq[1]):'', uq?uq[2]:'', r.q.reduce(function(t,x){ return t+x[2]; },0), mhEstado(r,st).t, ut?mhF(ut[0]):'', ut?ut[1]:'', ut?ut[2]:'']); });
     var ws=XLSX.utils.aoa_to_sheet(aoa); ws['!cols']=aoa[0].map(function(t){ return {wch:Math.max(10,Math.min(28,t.length+2))}; });
     var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Ingresos y quiebres'); XLSX.writeFile(wb,'Ingresos_y_quiebres_'+new Date().toISOString().slice(0,10)+'.xlsx');
   }catch(e){ showToast('❌ No se pudo exportar'); }
@@ -2340,7 +2347,8 @@ function mhComparar(r, artDots, M){
   var dotMin=Math.min.apply(null, artDots.map(function(d){ return +d.anio; }));
   var relev=artDots.reduce(function(t,d){ return t+(+d.unidades||0); },0);
   var msgs=[];
-  if(anioLote!=null && !L.sinDato && dotMin < anioLote-1) msgs.push('hay DOT '+dotMin+' y lo que queda entró desde '+mhF(L.lotes[0][0])+': puede haber quedado mercadería de un ingreso anterior');
+  var hayTras=L.lotes.some(function(l){ return mhTras().indexOf(l[2])>=0; });
+  if(anioLote!=null && !L.sinDato && !hayTras && dotMin < anioLote-1) msgs.push('hay DOT '+dotMin+' y lo que queda entró desde '+mhF(L.lotes[0][0])+': puede haber quedado mercadería de un ingreso anterior');
   if(L.lotes.length===1 && artDots.length>1) msgs.push('según ingresos queda un solo lote y se relevaron '+artDots.length+' años de DOT');
   if(relev && Math.abs(relev-(+r.stock||0))>0) msgs.push('relevadas '+relev+' un. y el stock es '+(+r.stock||0));
   return {alerta:msgs.length>0, msgs:msgs};
@@ -2348,10 +2356,11 @@ function mhComparar(r, artDots, M){
 function mhLineaDOT(r, artDots, M){
   if(!M) return '';
   var x=M.arts[String(r.art)];
-  if(!x) return '<div style="font-size:11px;color:#c7c7cc;margin-top:4px">📦 sin ingresos en los listados cargados</div>';
-  var u=x.ing.length?x.ing[x.ing.length-1]:null, L=mhLotes(x, r.stock), cmp=mhComparar(r, artDots, M);
-  var lot=L.lotes.length?L.lotes.map(function(l){ return mhF(l[0])+' ('+l[1]+')'; }).join(' · ')+(L.sinDato?' · '+L.sinDato+' de antes de '+mhF(M.cov&&Object.keys(M.cov).length?M.desde:null):''):'';
-  return '<div style="font-size:11px;color:#6e6e73;margin-top:5px;line-height:1.5">📦 '+(u?'Último ingreso <b style="color:#1d1d1f">'+mhF(u[0])+'</b> · '+u[1]+' un. de suc '+u[2]:'sin ingresos registrados')+
+  if(!x) return '<div style="font-size:11px;color:#c7c7cc;margin-top:4px">📦 sin movimientos en los listados cargados</div>';
+  var u=x.ultIng, L=mhLotes(x, r.stock), cmp=mhComparar(r, artDots, M), TR=mhTras();
+  var lot=L.lotes.length?L.lotes.map(function(l){ return mhF(l[0])+' ('+l[1]+(TR.indexOf(l[2])>=0?' traspaso':'')+')'; }).join(' · ')+(L.sinDato?' · '+L.sinDato+' de antes de '+mhF(M.cov&&Object.keys(M.cov).length?M.desde:null):''):'';
+  return '<div style="font-size:11px;color:#6e6e73;margin-top:5px;line-height:1.5">📦 '+(u?'Último ingreso <b style="color:#1d1d1f">'+mhF(u[0])+'</b> · '+u[1]+' un. de suc '+u[2]:'sin ingresos nuevos registrados')+
+    (x.ultTras?' · <b style="color:#8f7430">traspaso</b> de suc '+x.ultTras[2]+' el '+mhF(x.ultTras[0])+' ('+x.ultTras[1]+' un., gomas viejas)':'')+
     (lot?' · <span title="Con el stock de hoy y saliendo primero lo más viejo">debería quedar: '+lot+'</span>':'')+
     (x.q.length?' · <span style="color:#a95450">'+x.q.length+' quiebre(s), último '+mhF(x.q[x.q.length-1][0])+'–'+mhF(x.q[x.q.length-1][1])+'</span>':'')+
     (cmp&&cmp.alerta?'<div style="color:#8f7430;font-weight:600">⚠️ '+cmp.msgs.join(' · ')+'</div>':'')+'</div>';
@@ -11899,11 +11908,11 @@ function renderDOTs(){
   const _bn=document.getElementById('dot-mh-banner'); if(_bn) _bn.innerHTML=mhBannerHTML();
   const MH=mhGet();
   // año del último ingreso de cada artículo (según los listados cargados)
-  const anioIng = r=>{ const x=MH&&MH.arts[String(r.art)]; return (x&&x.ing.length)?String(mhAnio(x.ing[x.ing.length-1][0])):'sin'; };
+  const anioIng = r=>{ const x=MH&&MH.arts[String(r.art)]; if(x&&x.ultIng) return String(mhAnio(x.ultIng[0])); return (x&&x.ultTras)?'tras':'sin'; };
   const selIng=document.getElementById('dot-f-ing');
   if(selIng){ const act=selIng.value, cnt={}; artsValidos.forEach(r=>{ const k=anioIng(r); cnt[k]=(cnt[k]||0)+1; });
-    const ks=Object.keys(cnt).filter(k=>k!=='sin').sort().reverse();
-    selIng.innerHTML='<option value="">Último ingreso: todos</option>'+ks.map(k=>'<option value="'+k+'">Último ingreso en '+k+' · '+cnt[k]+' art.</option>').join('')+(cnt.sin?'<option value="sin">Sin ingresos registrados · '+cnt.sin+' art.</option>':'');
+    const ks=Object.keys(cnt).filter(k=>k!=='sin'&&k!=='tras').sort().reverse();
+    selIng.innerHTML='<option value="">Último ingreso: todos</option>'+ks.map(k=>'<option value="'+k+'">Último ingreso en '+k+' · '+cnt[k]+' art.</option>').join('')+(cnt.tras?'<option value="tras">Solo traspasos (gomas viejas) · '+cnt.tras+' art.</option>':'')+(cnt.sin?'<option value="sin">Sin ingresos registrados · '+cnt.sin+' art.</option>':'');
     selIng.value=act; selIng.style.display=MH?'':'none'; }
   const fIng=selIng&&MH?selIng.value:'';
   if(fIng) lista = lista.filter(r=>anioIng(r)===fIng);
@@ -11911,7 +11920,7 @@ function renderDOTs(){
   const el = document.getElementById('dot-lista');
   if(!lista.length){ el.innerHTML='<div class="empty">Sin artículos</div>'; return; }
   const _uni=lista.reduce((t,r)=>t+(+r.stock||0),0);
-  const _res='<div style="font-size:12px;color:#6e6e73;margin:2px 2px 8px"><b style="color:#1d1d1f">'+lista.length+'</b> artículo(s) · <b style="color:#1d1d1f">'+_uni.toLocaleString('es-AR')+'</b> unidades'+(fIng?(fIng==='sin'?' sin ingresos registrados':' con último ingreso en <b style="color:#1d1d1f">'+fIng+'</b>'):'')+(lista.length>200?' · se muestran 200':'')+'</div>';
+  const _res='<div style="font-size:12px;color:#6e6e73;margin:2px 2px 8px"><b style="color:#1d1d1f">'+lista.length+'</b> artículo(s) · <b style="color:#1d1d1f">'+_uni.toLocaleString('es-AR')+'</b> unidades'+(fIng?(fIng==='sin'?' sin ingresos registrados':fIng==='tras'?' que solo entraron por traspaso':' con último ingreso en <b style="color:#1d1d1f">'+fIng+'</b>'):'')+(lista.length>200?' · se muestran 200':'')+'</div>';
 
   const años = [2020,2021,2022,2023,2024,2025,2026];
 
