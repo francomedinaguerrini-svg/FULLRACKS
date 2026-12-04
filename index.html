@@ -20462,25 +20462,33 @@ function hojaBloqueHTML(n,z){
     '<div class="pb">'+hojaCab('Bloque '+n+(z?' · '+ZN[z]:'')+' · ficha de pila')+hojaFicha(n,zs)+'</div>'+
     '<scr'+'ipt>setTimeout(function(){window.print()},400)<'+'/scr'+'ipt></body></html>';
 }
+// Acomoda la lista de diseños dentro del rectángulo: prueba 1 a 3 columnas y letra de 9 a 6,5 hasta que entren todos
+function disSvg(ds,x,y,w,h){if(!ds.length)return '';const top=36,maxC=Math.max(...ds.map(d=>d.length));let L=null;
+  for(const fs of [9,8.5,8,7.5,7,6.5]){for(const nc of [1,2,3]){const lh=fs+1.5,rows=Math.ceil(ds.length/nc);if(top+rows*lh>h-3)continue;if(maxC*fs*0.62>w/nc-4)continue;L={fs,nc,lh,rows};break}if(L)break}
+  if(!L){const fs=6.5,nc=3,lh=fs+1.2;L={fs,nc,lh,rows:Math.ceil(ds.length/nc)}}
+  const cw=w/L.nc,cap=Math.max(2,Math.floor((cw-3)/(L.fs*0.6))),cut=d=>d.length>cap?d.slice(0,cap-1)+'…':d;
+  return ds.map((d,i)=>{const c=Math.floor(i/L.rows),r=i%L.rows;return `<text x="${x+cw*c+cw/2}" y="${y+top+L.fs+r*L.lh}" text-anchor="middle" font-size="${L.fs}" font-weight="bold" fill="#2f3a8a">${esc(cut(d))}</text>`}).join('')}
 function hojaNaveHTML(){
-  calcOcc();const g=geo(),W=1000,sc=W/S.nave.largo,H=S.nave.ancho*sc,gp=Math.max(0,g.gap),zy=bandas(H);
+  calcOcc();const g=geo(),W=1000,sc=W/S.nave.largo,H=S.nave.ancho*sc*1.35,gp=Math.max(0,g.gap),zy=bandas(H);
   let svg=`<svg viewBox="0 0 ${W} ${H+4}" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Arial" font-size="10"><rect x="0" y="0" width="${W}" height="${H}" fill="#fff" stroke="#111" stroke-width="2"/>`;
   svg+=`<rect x="0" y="0" width="${S.prep*sc}" height="${H}" fill="#f1f1f1"/><text x="${S.prep*sc/2}" y="${H/2}" text-anchor="middle" fill="#555">Prep.</text>`;
   S.blocks.forEach((b,i)=>{const x=(S.prep+i*(g.L+gp))*sc,w=g.L*sc,k=cuenta(b);
     ['sur','calle','norte'].forEach(z=>{const [y,h]=zy[z];const soloSel=!k[z].pos&&k[z].sel&&disDe(b,z).length;if(!k[z].pos&&!soloSel){svg+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fbfbfb" stroke="#ccc"/>`;return}
       const t=tipoL(b,z);svg+=`<rect x="${x+1}" y="${y+1}" width="${w-2}" height="${h-2}" fill="${soloSel?'#e3e6f0':t==='RACK'?'#e9f0f7':t==='PALLET'?'#f6efe3':'#f0eeea'}" stroke="#777"/>`+
         `<text x="${x+w/2}" y="${y+14}" text-anchor="middle" font-weight="bold">${b.n}${ZL[z]}</text><text x="${x+w/2}" y="${y+27}" text-anchor="middle" fill="#555" font-size="9">${soloSel?'rack selectivo':fmt(k[z].pos)+' lug.'}</text>`;
-      const ds=disDe(b,z),maxL=Math.max(0,Math.floor((h-40)/11)),cab=w/5.2,cut=s=>s.length>cab?s.slice(0,Math.max(1,Math.floor(cab)-1))+'…':s;
-      if(ds.length&&maxL){const vis=ds.length>maxL?ds.slice(0,maxL-1):ds;vis.forEach((d,j)=>{svg+=`<text x="${x+w/2}" y="${y+42+j*11}" text-anchor="middle" font-size="9" font-weight="bold" fill="#2f3a8a">${esc(cut(d))}</text>`});
-        if(ds.length>vis.length)svg+=`<text x="${x+w/2}" y="${y+42+vis.length*11}" text-anchor="middle" font-size="9" fill="#555">+${ds.length-vis.length} más</text>`}});
+      svg+=disSvg(disDe(b,z),x+1,y,w-2,h)});
   });
   svg+='</svg>';
   const rows=S.blocks.map(b=>{const k=cuenta(b),o=OCC?OCC.b[b.n]:null,c=z=>k[z].pos?`${fmt(o?o[z].codPos:0)} / ${fmt(k[z].pos)}`:'—';
     const dz=z=>{const d=disDe(b,z);return d.length?'<b>'+d.map(esc).join(' · ')+'</b>':''};
-    return `<tr><td><b>Bloque ${b.n}</b></td><td>${resumenLado(b,'sur')}</td><td>${c('sur')}</td><td>${dz('sur')}</td><td>${resumenLado(b,'norte')}</td><td>${c('norte')}</td><td>${dz('norte')}</td><td style="height:9mm"></td><td></td><td></td></tr>`}).join('');
+    return `<tr><td><b>Bloque ${b.n}</b></td><td>${resumenLado(b,'sur')}</td><td>${c('sur')}</td><td>${dz('sur')}</td><td>${resumenLado(b,'norte')}</td><td>${c('norte')}</td><td>${dz('norte')}</td><td style="height:7mm"></td><td></td><td></td></tr>`}).join('');
   return '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Relevamiento nave</title><style>'+HOJA_CSS+'</style></head><body>'+hojaCab('Nave · vista general (bloques 1 a '+S.blocks.length+')')+svg+
     `<h2>Control por bloque</h2><table class="l"><tr><th>Bloque</th><th>Sur · armado</th><th>Sur · ocupados / lugares</th><th style="width:13%">Sur · diseños</th><th>Norte · armado</th><th>Norte · ocupados / lugares</th><th style="width:13%">Norte · diseños</th><th style="width:8%">Relevado Sur ✓</th><th style="width:8%">Relevado Norte ✓</th><th style="width:14%">Observaciones</th></tr>${rows}</table>`+
     '<div class="ley">Ocupados = lo cargado hoy en el plano. Para relevar cada lado, imprimí la hoja de medio bloque desde la ficha del bloque.</div>'+
+    '<div class="pb">'+hojaCab('Control diario de novedades · movimientos y reubicaciones')+
+    '<div style="font-size:9px;color:#555;margin-bottom:4px">Anotá cada cambio respecto del plano: diseño o artículo que se movió de bloque, reubicaciones, lugares liberados u ocupados, faltantes. Después se pasa al WMS.</div>'+
+    '<table class="l"><tr><th style="width:8%">Fecha</th><th style="width:6%">Bloque</th><th style="width:5%">Lado</th><th style="width:12%">Diseño / artículo</th><th style="width:7%">Cant.</th><th style="width:9%">De (ubic.)</th><th style="width:9%">A (ubic.)</th><th>Novedad / motivo</th><th style="width:11%">Responsable</th><th style="width:6%">Cargado WMS ✓</th></tr>'+
+    ('<tr>'+'<td style="height:7.6mm"></td>'.repeat(10)+'</tr>').repeat(18)+'</table></div>'+
     '<scr'+'ipt>setTimeout(function(){window.print()},400)<'+'/scr'+'ipt></body></html>';
 }
 window.planoInformeHTML=function(){
