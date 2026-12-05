@@ -1105,6 +1105,9 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
       <div id="disc-lista"></div>
     </div>
   </div>
+  <!-- 3 stocks: FP / Independencia discontinuo / Independencia dañado -->
+  <div id="stk-dep" style="margin:10px 12px 0"></div>
+  <input type="file" id="ind-input" accept=".xls,.xlsx" multiple style="display:none" onchange="indCargarArchivos(this.files)">
 
   <div class="filters">
     <div style="display:flex;gap:8px;align-items:center">
@@ -2544,7 +2547,7 @@ window.addEventListener('load', function(){ setTimeout(fichaSrvChequear, 2500); 
 // Cada PC elige quién la está usando. Cada cambio de datos queda registrado:
 // quién, cuándo, en qué PC, en qué módulo y (si se sabe) sobre qué artículo/posición.
 var AUD_KEYS = { wms_movimientos:'Stock', wms_data_stock:'Stock', wms_asign2:'Mapa Racks', wms_rack_stock:'Mapa Racks',
-  wms_transito:'Carga / descarga / tránsito', wms_cola_pedidos:'Pedidos', wms_dif:'Diferencias', wms_ficha_snap:'Ficha de pila',
+  wms_transito:'Carga / descarga / tránsito', wms_cola_pedidos:'Pedidos', wms_dif:'Diferencias', wms_ficha_snap:'Ficha de pila', wms_stock_ind:'Stock Independencia',
   wms_ubic_nave:'Plano de nave', wms_plano_capacidad:'Plano de nave (armado)', wms_dots:'DOT', wms_inv_v2:'Inventario',
   wms_base_z:'Archivo base', grupos_hist:'Grupos y asistencia', wms_personal_base:'Personal', wms_kpi_mov:'KPI productividad',
   wms_kpi_cfg:'KPI (configuración)', wms_repo_pendiente:'Reposición', wms_repo_historial:'Reposición', wms_pall_ajustes:'Palletizado',
@@ -4032,6 +4035,12 @@ function stkExtras(rows){
     return cache[k]={ _cob: rot>0 ? st/(rot/30) : (st>0?9999:0), _ped: C.ped[k]||0, _dif: C.dif[k]||0, _dot: dotMin, _dotU: dotU, _dots: ds };
   };
 }
+// "FP · Indep. · Dañ." de un artículo (siempre los 3, sea cual sea el modo)
+function stkOtrasTd(r){ var k=String(r.art), o=_stkIx.i&&_stkIx.i[k], v={fp:stkFpDe(k), disc:o?(o.disc||0):0, dan:o?(o.dan||0):0}, col={fp:'#1d1d1f',disc:'#8f7430',dan:'#a95450'};
+  return ['fp','disc','dan'].filter(function(x){ return x!==stkDep(); }).map(function(x){ return '<td style="padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums">'+(v[x]?'<span style="color:'+col[x]+';font-weight:600">'+v[x].toLocaleString('es-AR')+'</span>':'<span style="color:#d1d1d6">—</span>')+'</td>'; }).join(''); }
+function stk3Txt(r){ var o=_stkIx.i&&_stkIx.i[String(r.art)], fp=stkFpDe(r.art), di=o?(o.disc||0):0, dn=o?(o.dan||0):0;
+  var c=function(v,col){ return v?'<b style="color:'+col+'">'+v.toLocaleString('es-AR')+'</b>':'<span style="color:#c7c7cc">0</span>'; };
+  return c(fp,'#1d1d1f')+' · '+c(di,'#8f7430')+' · '+c(dn,'#a95450'); }
 function stkCobTxt(c){ if(c>=9999) return 'sin rotación'; if(c<1) return '< 1 día'; return Math.round(c).toLocaleString('es-AR')+' días'; }
 function stkCobCol(c){ return c<7?'#a95450':c<30?'#8f7430':'#1d1d1f'; }
 function stkTotalesHTML(rows,X,f){
@@ -4050,7 +4059,7 @@ function stkTotalesHTML(rows,X,f){
   var h='<div style="background:#fff;border:1px solid #e5e5ea;border-radius:12px;padding:9px 12px;display:flex;flex-direction:column;gap:7px;text-align:left">'+
     '<div style="display:flex;flex-wrap:wrap;gap:6px 20px;font-size:12px;align-items:baseline">'+
     it('Artículos',nf(rows.length))+it('Unidades',nf(un))+it('Pallets',nf(pa))+it('Rotación',nf(rot),'/mes')+
-    it('Cobertura',cob==null?'—':stkCobTxt(cob))+(ped?it('En pedidos',nf(ped),'un.'):'')+
+    (stkDep()==='fp'?it('Cobertura',cob==null?'—':stkCobTxt(cob)):'')+(ped?it('En pedidos',nf(ped),'un.'):'')+
     it('DOT',dotU?nf(dotU)+' un.':'sin cargar', dotU?('más viejo '+dotMin+(dotV?' · <span style="color:#a95450">'+nf(dotV)+' un. con 5 años o más</span>':'')):'')+
     '<span style="margin-left:auto;display:flex;gap:4px"><button data-stkv="tabla" class="sort-btn" onclick="stkSetVista(\'tabla\')">☰ Tabla</button><button data-stkv="tarjetas" class="sort-btn" onclick="stkSetVista(\'tarjetas\')">▦ Tarjetas</button></span></div>';
   if(f.cob7 || window._stkCob7) h+='<div style="display:flex;align-items:center;gap:8px;background:#f8f0ef;border-radius:8px;padding:6px 10px;font-size:12px;color:#a95450"><b>⚠️ '+nf(f.cob7)+' artículo(s) se terminan en menos de 7 días</b> con su rotación actual'+
@@ -4070,26 +4079,121 @@ function stkTablaHTML(rows,X){
   var h='<div style="background:#fff;border:1px solid #e5e5ea;border-radius:12px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">'+
     '<thead style="position:sticky;top:0;background:#f5f5f7;z-index:1"><tr style="color:#6e6e73;font-size:11px;text-transform:uppercase;letter-spacing:.03em">'+
     th('Art.','art')+th('Medida','med')+th('Diseño','diseno')+'<th style="padding:7px 8px;text-align:left">IC/IV</th>'+th('Marca','prov')+'<th style="padding:7px 8px;text-align:left">Ubicación</th>'+
-    th('Pall.','pall','right')+th('Stock','stock','right')+th('Rot./mes','rot','right')+th('Cobertura','_cob','right')+th('En pedidos','_ped','right')+th('Dif. ficha','_dif','right')+th('DOT','_dot')+th('Estado','cond')+'<th></th></tr></thead><tbody>';
-  var lim=window._stkLim||150;
+    th('Pall.','pall','right')+th({fp:'Stock FP',disc:'Disc.',dan:'Dañado',todo:'Total'}[stkDep()]||'Stock','stock','right')+(_stkIx.i?['fp','disc','dan'].filter(function(k){ return k!==stkDep(); }).map(function(k){ return '<th style="padding:7px 8px;text-align:right">'+{fp:'FP',disc:'Disc',dan:'Dañ.'}[k]+'</th>'; }).join('')+'<th style="padding:7px 8px;text-align:left">Acción</th>':'')+th('Rot./mes','rot','right')+th('Cobertura','_cob','right')+th('En pedidos','_ped','right')+th('Dif. ficha','_dif','right')+th('DOT','_dot')+th('Estado','cond')+'<th></th></tr></thead><tbody>';
+  var lim=window._stkLim||150, _I3=!!_stkIx.i, _dFP=stkDep()==='fp';
   rows.slice(0,lim).forEach(function(r,i){ var x=X(r), ub=stkUbicTxt(r), a=JSON.stringify(String(r.art)).replace(/"/g,'&quot;');
     var dotTxt = x._dot==null ? '<span style="color:#c7c7cc">—</span>' : '<span style="color:'+(yr-x._dot>=5?'#a95450':yr-x._dot>=3?'#8f7430':'#1d1d1f')+'">'+x._dot+'</span>'+(x._dots.length>1?' <span style="color:#86868b">+'+(x._dots.length-1)+'</span>':'');
     h+='<tr style="border-top:1px solid #f0f0f0;'+(i%2?'background:#fafafa':'')+'">'+
       '<td style="padding:6px 8px;color:#86868b">'+r.art+'</td><td style="padding:6px 8px;font-weight:700;white-space:nowrap">'+r.med+'</td><td style="padding:6px 8px;white-space:nowrap">'+(r.diseno||'')+(r.uso?' <span style="color:#86868b">'+r.uso+'</span>':'')+'</td>'+
       '<td style="padding:6px 8px;color:#0071e3;font-weight:600">'+(RANGOS[String(r.art)]||'')+'</td><td style="padding:6px 8px;white-space:nowrap">'+(r.prov||'')+'</td>'+
       '<td style="padding:6px 8px;font-size:11.5px;max-width:240px">'+(ub.length?ub.slice(0,3).join(' · ')+(ub.length>3?' <span style="color:#86868b">+'+(ub.length-3)+'</span>':''):'<span style="color:#c7c7cc">sin ubicación</span>')+'</td>'+
-      '<td style="padding:6px 8px;text-align:right">'+nf(r.pall)+'</td><td style="padding:6px 8px;text-align:right;font-weight:700">'+nf(r.stock)+'</td><td style="padding:6px 8px;text-align:right">'+nf(r.rot)+'</td>'+
-      '<td style="padding:6px 8px;text-align:right;white-space:nowrap;color:'+stkCobCol(x._cob)+';font-weight:600">'+stkCobTxt(x._cob)+'</td>'+
+      '<td style="padding:6px 8px;text-align:right">'+nf(r.pall)+'</td><td style="padding:6px 8px;text-align:right;font-weight:700">'+nf(r.stock)+'</td>'+(_I3?stkOtrasTd(r)+'<td style="padding:6px 8px">'+stkAccionHTML(stkAccion(r))+'</td>':'')+'<td style="padding:6px 8px;text-align:right">'+nf(r.rot)+'</td>'+
+      (_dFP?'<td style="padding:6px 8px;text-align:right;white-space:nowrap;color:'+stkCobCol(x._cob)+';font-weight:600">'+stkCobTxt(x._cob)+'</td>':'<td style="padding:6px 8px;text-align:right;color:#c7c7cc">—</td>')+
       '<td style="padding:6px 8px;text-align:right">'+(x._ped?nf(x._ped):'<span style="color:#c7c7cc">—</span>')+'</td>'+
       '<td style="padding:6px 8px;text-align:right;font-weight:600;color:'+(x._dif<0?'#a95450':x._dif>0?'#3f7d55':'#c7c7cc')+'">'+(x._dif?(x._dif>0?'+':'')+x._dif:'—')+'</td>'+
       '<td style="padding:6px 8px;white-space:nowrap">'+dotTxt+'</td>'+
       '<td style="padding:6px 8px;white-space:nowrap"><span class="badge '+(r.cond==='bajo stock'?'bajo':'sobre')+'">'+(r.cond||'')+'</span></td>'+
-      '<td style="padding:6px 8px"><button onclick="ajustarStockManual('+a+')" style="font-size:11px;font-weight:600;padding:2px 8px;border:1px solid #d2d2d7;border-radius:6px;background:#fff;color:#0071e3;cursor:pointer;white-space:nowrap">✎ Contar</button></td></tr>';
+      '<td style="padding:6px 8px">'+(_dFP?'':'<!--')+'<button onclick="ajustarStockManual('+a+')" style="font-size:11px;font-weight:600;padding:2px 8px;border:1px solid #d2d2d7;border-radius:6px;background:#fff;color:#0071e3;cursor:pointer;white-space:nowrap">✎ Contar</button>'+(_dFP?'':'-->')+'</td></tr>';
   });
   h+='</tbody></table></div>'+(rows.length>lim?'<div style="text-align:center;padding:12px"><button class="sort-btn" onclick="window._stkLim=(window._stkLim||150)+300;render()">Ver '+Math.min(300,rows.length-lim)+' más (de '+rows.length.toLocaleString('es-AR')+')</button></div>':'');
   return h;
 }
+
+// ═══ 3 STOCKS: FP (suc 1) · Independencia discontinuo · Independencia dañado (suc 24) ═══
+// FP sigue siendo DATA.stock (ficha de pila de siempre). Independencia se guarda aparte en 'wms_stock_ind':
+//   arts[art] = {st: stock total en Independencia, dan: dañadas, disc: saldo disponible (discontinuo), med, dis, prov}
+var IND_SUC = 24;
+function indGet(){ try{ var o=JSON.parse(localStorage.getItem('wms_stock_ind')||'null'); return o&&o.arts?o:null; }catch(e){ return null; } }
+function indDe(art){ var I=indGet(); return (I&&I.arts[String(art)])||null; }
+function stkDep(){ var v=null; try{ v=localStorage.getItem('wms_stock_dep'); }catch(e){} return (v==='disc'||v==='dan')&&indGet()?v:'fp'; }
+function stkSetDep(v){ try{ localStorage.setItem('wms_stock_dep',v); }catch(e){} window._stkLim=150; window._stkAcc=''; render(); }
+function _fechaRpt(A){ for(var i=0;i<Math.min(A.length,12);i++){ var r=A[i]||[]; if(String(r[0]||'').indexOf('Inventario Fisico')>=0 && typeof r[1]==='number') return r[1]; } return null; }
+function _leerInventario(file){
+  return new Promise(function(ok){ var rd=new FileReader(); rd.onload=function(e){
+    try{ var wb=XLSX.read(e.target.result,{type:'array'}), A=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:null});
+      var h=A.findIndex(function(r){ return r&&r.indexOf('Articulo')>=0&&r.indexOf('Stock')>=0; }); if(h<0) return ok({file:file,error:'sin encabezados Articulo / Stock'});
+      var H=A[h].map(function(x){ return String(x==null?'':x).trim(); }), c=function(n){ return H.indexOf(n); };
+      var cS=c('Suc.'), cA=c('Articulo'), cSt=c('Stock'), cD=c('Dañadas'), cSal=c('Saldo disponible'), filas=[];
+      for(var i=h+1;i<A.length;i++){ var r=A[i]; if(!r||r[cA]==null||r[cS]==null) continue;
+        filas.push({suc:+r[cS], art:String(r[cA]).trim(), st:+r[cSt]||0, dan:cD>=0?(+r[cD]||0):null, sal:cSal>=0&&r[cSal]!=null?+r[cSal]:null,
+          prov:r[c('Proveedor')]||'', med:[r[c('Diametro')],r[c('Seccion')],r[c('Llanta')]].map(function(x){ return String(x==null?'':x).trim(); }).filter(Boolean).join(' '), dis:r[c('Diseno')]||''}); }
+      var suc=filas.length?filas[0].suc:null;
+      ok({file:file, fecha:_fechaRpt(A), suc:suc, conDan:cD>=0, filas:filas});
+    }catch(err){ ok({file:file,error:'no se pudo leer'}); } }; rd.readAsArrayBuffer(file); });
+}
+function indCargarArchivos(files){
+  files=[].slice.call(files||[]); if(!files.length) return;
+  Promise.all(files.map(_leerInventario)).then(function(res){
+    document.getElementById('ind-input').value='';
+    var malos=res.filter(function(x){ return x.error; }); if(malos.length) showToast('❌ '+malos.map(function(x){ return x.file.name+': '+x.error; }).join(' · '));
+    var fp=res.filter(function(x){ return !x.error && x.suc===1; });
+    if(fp.length){ fp.forEach(function(x){ handleStockUpdate(x.file); }); }
+    var ind=res.filter(function(x){ return !x.error && x.suc===IND_SUC; });
+    var otros=res.filter(function(x){ return !x.error && x.suc!==1 && x.suc!==IND_SUC; });
+    if(otros.length) showToast('⚠️ '+otros.map(function(x){ return x.file.name+' es de la suc '+x.suc; }).join(' · ')+' — no se cargó');
+    if(!ind.length) return;
+    // se aplican por fecha (el más viejo primero); a igual fecha, el de dañadas al final
+    ind.sort(function(a,b){ return ((a.fecha||0)-(b.fecha||0)) || ((a.conDan?1:0)-(b.conDan?1:0)); });
+    var I=indGet()||{arts:{}}, txt=[];
+    ind.forEach(function(x){
+      var vistos={};
+      x.filas.forEach(function(f){ var o=I.arts[f.art]||(I.arts[f.art]={st:0,dan:0,disc:0}); vistos[f.art]=1;
+        o.st=f.st; if(x.conDan){ o.dan=f.dan||0; o.disc=f.sal!=null?f.sal:f.st-o.dan; } else { o.disc=f.st-(o.dan||0); }
+        o.med=f.med||o.med||''; o.dis=f.dis||o.dis||''; o.prov=f.prov||o.prov||''; });
+      // lo que no vino en el listado queda en 0 (el listado es el total de Independencia)
+      Object.keys(I.arts).forEach(function(k){ if(vistos[k]) return; var o=I.arts[k]; o.st=0; o.disc=0; o.dan=0; });
+      if(x.conDan){ I.fechaDan=x.fecha; } I.fecha=x.fecha; I.archivo=x.file.name;
+      txt.push(x.file.name+(x.conDan?' (con dañadas)':'')+' · al '+(x.fecha?mhF(x.fecha):'?'));
+    });
+    // limpiar artículos que quedaron todo en 0
+    Object.keys(I.arts).forEach(function(k){ var o=I.arts[k]; if(!o.st&&!o.dan&&!o.disc) delete I.arts[k]; });
+    I.ts=Date.now();
+    try{ localStorage.setItem('wms_stock_ind', JSON.stringify(I)); }catch(e){ showToast('❌ No hay espacio para guardar Independencia'); return; }
+    if(typeof auditCtx==='function') auditCtx('Cargó stock de Independencia', txt.join(' · '));
+    var T=indTotales(); showToast('✅ Independencia: '+T.disc.toLocaleString('es-AR')+' discontinuo · '+T.dan.toLocaleString('es-AR')+' dañado');
+    render();
+  });
+}
+function indTotales(){ var I=indGet(), t={st:0,dan:0,disc:0,arts:0}; if(!I) return t; Object.keys(I.arts).forEach(function(k){ var o=I.arts[k]; t.st+=o.st||0; t.dan+=o.dan||0; t.disc+=o.disc||0; if(o.st||o.dan) t.arts++; }); return t; }
+// Filas para el modo elegido. FP = DATA tal cual. Independencia: copia de la fila con stock = el de ese depósito (+ artículos que solo están en Independencia)
+function stkFilasDep(){
+  var dep=stkDep(), I=indGet(); if(dep==='fp' || !I) return DATA;
+  var idx={}, out=[]; DATA.forEach(function(r){ idx[String(r.art)]=r; });
+  var val=function(r,o){ var fp=+r.stock||0, d=o?(o.disc||0):0, n=o?(o.dan||0):0; return dep==='disc'?d:dep==='dan'?n:fp+d+n; };
+  var mk=function(r,o){ var c=Object.assign({},r); c.stock=val(r,o); c.pall=Math.max(0,Math.floor(Math.max(0,c.stock)/(r.max_pos||32))); return c; };
+  if(dep==='todo'){ DATA.forEach(function(r){ out.push(mk(r,I.arts[String(r.art)])); }); }
+  else { Object.keys(I.arts).forEach(function(k){ var o=I.arts[k]; if(!(dep==='disc'?o.disc:o.dan)) return; var r=idx[k]; out.push(mk(r||{art:/^\d+$/.test(k)?+k:k,prov:o.prov,med:o.med,diseno:o.dis,tipo:'',uso:'',stock:0,pall:0,rot:0,cond:'',wms:'',max_pos:0,bloque:''},o)); }); }
+  if(dep==='todo'){ Object.keys(I.arts).forEach(function(k){ if(idx[k]) return; var o=I.arts[k]; out.push(mk({art:/^\d+$/.test(k)?+k:k,prov:o.prov,med:o.med,diseno:o.dis,tipo:'',uso:'',stock:0,pall:0,rot:0,cond:'',wms:'',max_pos:0,bloque:''},o)); }); }
+  return out;
+}
+// Cruce: artículos que están a la vez en FP y en Independencia (discontinuo)
+// índice art → fila de DATA y copia de Independencia, se arma una vez por render (evita buscar 6.500 × 6.500)
+var _stkIx={d:{},i:null};
+function stkIxArmar(){ var d={}; DATA.forEach(function(x){ d[String(x.art)]=x; }); var I=indGet(); _stkIx={d:d, i:I?I.arts:null}; }
+function stkFpDe(art){ var x=_stkIx.d[String(art)]; return x?(+x.stock||0):0; }
+// Acción sugerida (solo informativa) cuando el artículo está en FP y en Disc a la vez:
+//  · rota en FP  → 'sacar'  : traer lo de Disc (Independencia) a FP para venderlo
+//  · no rota     → 'enviar' : mandar lo de FP a Disc, junto con lo que ya hay
+function stkAccion(r){ var k=String(r.art), o=_stkIx.i&&_stkIx.i[k]; if(!o||!((o.disc||0)>0)) return null; var d=_stkIx.d[k]; if(!d||!((+d.stock||0)>0)) return null; return (+d.rot||0)>0?'sacar':'enviar'; }
+function stkAccionHTML(a){ if(a==='sacar') return '<span title="Hay en Disc y el artículo rota en FP" style="font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:6px;background:#e7f1ea;color:#3f7d55;white-space:nowrap">↩ Sacar de Disc</span>';
+  if(a==='enviar') return '<span title="Tiene stock en FP, no rota y ya hay en Disc" style="font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:6px;background:#fbf0d9;color:#7a5d00;white-space:nowrap">→ Enviar a Disc</span>'; return ''; }
+function stkEsCruce(r){ var o=_stkIx.i&&_stkIx.i[String(r.art)]; return !!(o && (o.disc||0)>0 && stkFpDe(r.art)>0); }
+function stkDepHTML(){
+  var I=indGet(), dep=stkDep(), nf=function(v){ return Math.round(v||0).toLocaleString('es-AR'); };
+  var fpT=DATA.reduce(function(t,r){ return t+(+r.stock||0); },0), T=indTotales();
+  var tab=function(k,lbl,v,tit){ var on=dep===k; return '<button onclick="stkSetDep(\''+k+'\')" title="'+(tit||'')+'" style="padding:6px 14px;border:none;border-radius:8px;cursor:pointer;font-size:12.5px;background:'+(on?'#fff':'transparent')+';box-shadow:'+(on?'0 1px 3px rgba(0,0,0,.15)':'none')+';color:#1d1d1f;font-weight:'+(on?'700':'500')+'">'+lbl+' <span style="font-variant-numeric:tabular-nums;color:'+(on?'#1d1d1f':'#6e6e73')+'">'+v+'</span></button>'; };
+  var h='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+
+    '<div style="display:inline-flex;gap:2px;background:#ececf0;border-radius:10px;padding:3px">'+tab('fp','FP',nf(fpT),'Stock operativo (suc 1)')+
+      (I?tab('disc','Disc',nf(T.disc),'Independencia discontinuo · al '+(I.fecha?mhF(I.fecha):'—'))+tab('dan','Dañado',nf(T.dan),'Independencia dañado · '+(I.fechaDan?'al '+mhF(I.fechaDan):'sin listado de dañadas')):'')+'</div>';
+  if(I){ var nS=0, nE=0; DATA.forEach(function(r){ var a=stkAccion(r); if(a==='sacar') nS++; else if(a==='enviar') nE++; });
+    var chip=function(k,txt,n,col){ var on=window._stkAcc===k; return n?'<button onclick="window._stkAcc=window._stkAcc===\''+k+'\'?\'\':\''+k+'\';render()" style="font-size:11.5px;padding:4px 10px;border-radius:12px;cursor:pointer;border:1px solid '+col+';background:'+(on?col+';color:#fff':'#fff;color:'+col)+'">'+txt+' · '+n+'</button>':''; };
+    h+=chip('sacar','↩ Sacar de Disc',nS,'#3f7d55')+chip('enviar','→ Enviar a Disc',nE,'#8f7430'); }
+  h+='<button onclick="document.getElementById(\'ind-input\').click()" title="Inventario físico de la suc 24 (con o sin dañadas). También acepta el de FP (suc 1)." style="margin-left:auto;font-size:11.5px;padding:4px 10px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer;color:#3a3a3c">📥 '+(I?'Actualizar Independencia · al '+(I.fecha?mhF(I.fecha):'—'):'Cargar Independencia (suc 24)')+'</button></div>';
+  return h;
+}
 function render(){
+  stkIxArmar();
+  const _sd=document.getElementById('stk-dep'); if(_sd) _sd.innerHTML=stkDepHTML();
   const q=(document.getElementById('buscar').value||'').toLowerCase().trim();
   const fp=document.getElementById('f-prov').value;
   const fc=document.getElementById('f-cond').value;
@@ -4099,7 +4203,9 @@ function render(){
   // "R14", "r 14", "rod 14" o "rodado 14" en el buscador = filtrar por rodado
   let q2=q; const _mr=q.match(/^(?:r|rod|rodado)\s*(\d{2}(?:[.,]5)?)$/);
   if(_mr){ frod=_mr[1].replace(',','.'); q2=''; }
-  let rows=DATA.filter(r=>{
+  const _dep=stkDep();
+  let rows=stkFilasDep().filter(r=>{
+    if(window._stkAcc && stkAccion(r)!==window._stkAcc) return false;
     if(frod&&rodadoDe(r.med)!==frod)return false;
     if(fp&&r.prov!==fp)return false;
     if(fc&&r.cond!==fc)return false;
@@ -4109,17 +4215,19 @@ function render(){
     return true;
   });
   const _X = stkExtras(rows);
-  const _cob7 = rows.filter(r=>(+r.rot||0)>0 && (+r.stock||0)>0 && _X(r)._cob<7).length;
-  if(window._stkCob7){ rows = rows.filter(r=>(+r.rot||0)>0 && (+r.stock||0)>0 && _X(r)._cob<7); }
+  const _cob7 = _dep!=='fp' ? 0 : rows.filter(r=>(+r.rot||0)>0 && (+r.stock||0)>0 && _X(r)._cob<7).length;
+  if(window._stkCob7 && _dep==='fp'){ rows = rows.filter(r=>(+r.rot||0)>0 && (+r.stock||0)>0 && _X(r)._cob<7); }
   rows.sort((a,b)=>{
     let av=sortKey.charAt(0)==='_'?_X(a)[sortKey]:a[sortKey],bv=sortKey.charAt(0)==='_'?_X(b)[sortKey]:b[sortKey];
     if(av==null)av='';if(bv==null)bv='';
     if(typeof av==='number')return(av-bv)*sortDir;
     return String(av).localeCompare(String(bv))*sortDir;
   });
-  const _mbajo=document.getElementById('m-bajo'); if(_mbajo) _mbajo.textContent=rows.filter(r=>r.cond==='bajo stock').length;
-  const _mpall=document.getElementById('m-pall'); if(_mpall) _mpall.textContent=rows.reduce((s,r)=>s+(r.pall||0),0).toLocaleString('es-AR');
-  const _mstock=document.getElementById('m-stock'); if(_mstock) _mstock.textContent=rows.reduce((s,r)=>s+(r.stock||0),0).toLocaleString('es-AR');
+  // Las tarjetas de arriba son siempre de FP (en los modos de Independencia, sobre todo FP sin filtrar)
+  const _rFP = _dep==='fp' ? rows : DATA;
+  const _mbajo=document.getElementById('m-bajo'); if(_mbajo) _mbajo.textContent=_rFP.filter(r=>r.cond==='bajo stock').length;
+  const _mpall=document.getElementById('m-pall'); if(_mpall) _mpall.textContent=_rFP.reduce((s,r)=>s+(r.pall||0),0).toLocaleString('es-AR');
+  const _mstock=document.getElementById('m-stock'); if(_mstock) _mstock.textContent=_rFP.reduce((s,r)=>s+(r.stock||0),0).toLocaleString('es-AR');
   const _clbl=document.getElementById('count-lbl'); if(_clbl) _clbl.innerHTML=stkTotalesHTML(rows,_X,{q:q,fp:fp,fd:fd,frod:frod,cob7:_cob7});
   const list=document.getElementById('list');
   if(!rows.length){list.innerHTML='<div class="empty">Sin resultados</div>';return;}
@@ -4143,6 +4251,7 @@ function render(){
       <!-- Stock y condición DISCRETO -->
       <div style="display:flex;align-items:center;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid #f0f0f0;flex-wrap:wrap">
         <span style="font-size:12px;color:#86868b">Stock: <strong style="color:#1d1d1f">${(r.stock||0).toLocaleString('es-AR')}</strong></span>
+        ${_stkIx.i?`<span style="font-size:11px;color:#86868b">FP · Disc · Dañ.: ${stk3Txt(r)}</span> ${stkAccionHTML(stkAccion(r))}`:''}
         <button onclick="event.stopPropagation();ajustarStockManual(${JSON.stringify(String(r.art)).replace(/"/g,'&quot;')})" title="Contar / corregir el stock (genera faltante o sobrante en Diferencias)" style="font-size:11px;font-weight:600;padding:2px 8px;border:1px solid #d2d2d7;border-radius:6px;background:#fff;color:#0071e3;cursor:pointer">✎ Contar</button>
         <span style="font-size:12px;color:#86868b">Pallets: <strong style="color:#1d1d1f">${r.pall||0}</strong></span>
         <span style="font-size:12px;color:#86868b">Rot: <strong style="color:#1d1d1f">${r.rot||0}</strong>/mes</span>
