@@ -2119,9 +2119,12 @@ function wmsVerMemoria(){
 // Nosotros somos la sucursal 1: entra lo que va A=1 desde otra; sale lo que va de 1 a otra + las ventas de la suc 1.
 // Se guardan solo los resultados por artículo (no los listados), para no llenar la memoria.
 var MH_SUC = 1, MH_DIAS_ACT = 90;
+// La 10 cuenta como ingreso, pero si un artículo SOLO entró desde la 10 se marca "traspaso" (gomas viejas)
+var MH_SUC_TRAS = 10;
 // Sucursales cuyo envío a la 1 es un TRASPASO (gomas que ya estaban, figuraban en otra sucursal) y no un ingreso nuevo
-function mhTras(){ try{ var c=JSON.parse(localStorage.getItem('wms_mh_cfg')||'null'); if(c&&Array.isArray(c.traspaso)) return c.traspaso.map(Number); }catch(e){} return [10]; }
-function mhSetTras(txt){ var L=String(txt||'').split(/[^0-9]+/).filter(Boolean).map(Number); try{ localStorage.setItem('wms_mh_cfg', JSON.stringify({traspaso:L})); }catch(e){} _mhCache=null; mhRender(); try{ renderDOTs(); }catch(e){} }
+// Por defecto todas las sucursales que mandan a la 1 (4, 10, 23, 3…) cuentan como ingreso. La config vieja (sin v:2) traía la 10 como traspaso: se ignora.
+function mhTras(){ try{ var c=JSON.parse(localStorage.getItem('wms_mh_cfg')||'null'); if(c&&c.v===2&&Array.isArray(c.traspaso)) return c.traspaso.map(Number); }catch(e){} return []; }
+function mhSetTras(txt){ var L=String(txt||'').split(/[^0-9]+/).filter(Boolean).map(Number); try{ localStorage.setItem('wms_mh_cfg', JSON.stringify({v:2, traspaso:L})); }catch(e){} _mhCache=null; mhRender(); try{ renderDOTs(); }catch(e){} }
 // Se guardan los movimientos compactos (no los listados): ingresos por artículo y salidas por día.
 // Al cargar listados nuevos se reemplaza solo el período que cubren; lo anterior se conserva.
 function mhRaw(){ try{ var R=JSON.parse(localStorage.getItem('wms_mov_hist')||'null'); return R&&R.v===2?R:null; }catch(e){ return null; } }
@@ -2140,7 +2143,7 @@ function mhCalcular(R){
     var salTot=Object.keys(S).reduce(function(t,d){ return t+(+d>=(hayVentas?W0:0)?S[d]:0); },0);
     var IR=I.filter(function(x){ return TR.indexOf(x[2])<0; }), IT=I.filter(function(x){ return TR.indexOf(x[2])>=0; });
     var r={ ing:I, nIng:IR.length, nTras:IT.length, ingTot:IR.reduce(function(t,x){ return t+x[1]; },0), trasTot:IT.reduce(function(t,x){ return t+x[1]; },0),
-      ultIng:IR.length?IR[IR.length-1]:null, ultTras:IT.length?IT[IT.length-1]:null, salTot:salTot, ultSal:dias.length?dias[dias.length-1]:null, q:[] };
+      ultIng:IR.length?IR[IR.length-1]:(IT.length?IT[IT.length-1]:null), ultIngTras:(!IR.length&&IT.length>0)||(I.length>0&&I.every(function(x){ return x[2]===MH_SUC_TRAS; })), ultTras:IT.length?IT[IT.length-1]:null, salTot:salTot, ultSal:dias.length?dias[dias.length-1]:null, q:[] };
     var fi=I.map(function(x){ return x[0]; }).filter(function(v,i,arr){ return arr.indexOf(v)===i; });
     var fr=IR.map(function(x){ return x[0]; }).filter(function(v,i,arr){ return arr.indexOf(v)===i; });
     if(fr.length>=2){ var gs=0; for(var i=1;i<fr.length;i++) gs+=fr[i]-fr[i-1]; r.cadaIng=Math.round(gs/(fr.length-1)); }
@@ -2158,6 +2161,13 @@ function mhCalcular(R){
 }
 function mhF(n){ if(n==null) return '—'; var d=new Date(Date.UTC(1899,11,30)+n*864e5); return String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0')+'/'+String(d.getUTCFullYear()).slice(2); }
 function mhHoy(){ var d=new Date(); return Math.floor((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(1899,11,30))/864e5); }
+// Fecha del listado → número de día (como Excel). Acepta número de Excel o texto "2025-03-12 00:00:00.000" / "12/03/2025"
+function mhFechaSerial(v){
+  if(typeof v==='number' && v>20000) return Math.floor(v);
+  var s=String(v==null?'':v).trim(), m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/), y, mo, d;
+  if(m){ y=+m[1]; mo=+m[2]; d=+m[3]; } else { m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if(!m) return null; d=+m[1]; mo=+m[2]; y=+m[3]; if(y<100) y+=2000; }
+  return Math.floor((Date.UTC(y,mo-1,d)-Date.UTC(1899,11,30))/864e5);
+}
 function mhLeerArchivo(f){
   return new Promise(function(ok){
     var rd=new FileReader();
@@ -2167,18 +2177,26 @@ function mhLeerArchivo(f){
         var h=-1, tipo=null;
         for(var i=0;i<Math.min(30,A.length);i++){ var row=(A[i]||[]).map(function(x){ return String(x==null?'':x).trim(); });
           if(row.indexOf('Articulo')>=0 && row.indexOf('De')>=0 && row.indexOf('A')>=0){ h=i; tipo='ui'; break; }
-          if(row.indexOf('Articulo')>=0 && row.indexOf('Cuenta')>=0 && row.indexOf('Remito')>=0){ h=i; tipo='ven'; break; } }
+          if(row.indexOf('Articulo')>=0 && row.indexOf('Cuenta')>=0 && row.indexOf('Remito')>=0){ h=i; tipo='ven'; break; }
+          var low=row.map(function(x){ return x.toLowerCase(); });
+          if(low.indexOf('articulo')>=0 && low.indexOf('sucursal')>=0 && (low.indexOf('cantidad positiva')>=0 || low.indexOf('cpte')>=0)){ h=i; tipo='tras'; break; } }
         if(h<0){ ok({nombre:f.name, error:'no reconozco el formato'}); return; }
         var H=A[h].map(function(x){ return String(x==null?'':x).trim(); }), c=function(n){ return H.indexOf(n); };
         var cA=c('Articulo'), cF=c('Fecha'), cQ=c('Cantidad'), filas=[];
-        if(tipo==='ui'){ var cD=c('De'), cH=c('A'), cC=c('Comprob.'), cDs=c('Descripcion');
+        if(tipo==='tras'){ var HL=H.map(function(x){ return x.toLowerCase(); }), cl=function(n){ return HL.indexOf(n); };
+          var tA=cl('articulo'), tF=cl('fecha'), tS=cl('sucursal'), tQp=cl('cantidad positiva'), tQ=cl('cantidad'), tR=cl('remito');
+          for(var t=h+1;t<A.length;t++){ var r3=A[t]; if(!r3) continue; var art=String(r3[tA]==null?'':r3[tA]).trim(); if(!/^\d+$/.test(art)) continue;
+            var fs=mhFechaSerial(r3[tF]), suc=+r3[tS]; if(fs==null || !suc || suc===MH_SUC) continue;
+            var qq=Math.abs(+(tQp>=0?r3[tQp]:r3[tQ])||0); if(!qq) continue;
+            filas.push({art:art, f:fs, de:suc, a:MH_SUC, cp:'T'+(tR>=0?r3[tR]:''), q:qq, ds:''}); } }
+        else if(tipo==='ui'){ var cD=c('De'), cH=c('A'), cC=c('Comprob.'), cDs=c('Descripcion');
           for(var j=h+1;j<A.length;j++){ var r=A[j]; if(!r||typeof r[cA]!=='number'||typeof r[cF]!=='number') continue;
             filas.push({art:String(r[cA]), f:Math.floor(r[cF]), de:+r[cD], a:+r[cH], cp:r[cC], q:Math.abs(+r[cQ]||0), ds:r[cDs]||''}); } }
         else { var cS=c('Suc.'), cR=c('Remito');
           for(var j2=h+1;j2<A.length;j2++){ var r2=A[j2]; if(!r2||typeof r2[cA]!=='number'||typeof r2[cF]!=='number') continue;
             if(cS>=0 && +r2[cS]!==MH_SUC) continue;
             filas.push({art:String(r2[cA]), f:Math.floor(r2[cF]), de:MH_SUC, a:-1, cp:'V'+r2[cR], q:Math.abs(+r2[cQ]||0), ds:''}); } }
-        ok({nombre:f.name, tipo:tipo, filas:filas});
+        ok({nombre:f.name, tipo:tipo==='tras'?'ui':tipo, esTras:tipo==='tras', filas:filas});
       }catch(err){ ok({nombre:f.name, error:'no se pudo leer'}); }
     };
     rd.readAsArrayBuffer(f);
@@ -2220,7 +2238,7 @@ function mhProcesar(files){
     });
     Object.keys(desc).forEach(function(a){ R.desc[a]=desc[a]; });
     R.ts=Date.now();
-    R.archivos=res.map(function(X){ return X.nombre+(X.error?' ('+X.error+')':' · '+(X.tipo==='ven'?'remitos a clientes':'remitos internos')+' · '+X.filas.length+' filas'); });
+    R.archivos=res.map(function(X){ return X.nombre+(X.error?' ('+X.error+')':' · '+(X.tipo==='ven'?'remitos a clientes':X.esTras?'traspaso a la suc 1':'remitos internos')+' · '+X.filas.length+' filas'); });
     try{ localStorage.setItem('wms_mov_hist', JSON.stringify(R)); }catch(e){ showToast('❌ No hay espacio para guardar los movimientos'); return; }
     if(typeof auditCtx==='function') auditCtx('Actualizó ingresos y salidas (DOT)', res.length+' archivo(s)');
     _mhCache=null; var M=mhGet();
@@ -2267,6 +2285,7 @@ function mhRender(){
     if(q && (a+' '+ds+' '+(d?d.prov:'')).toLowerCase().indexOf(q)<0) return;
     if(_mhF.filtro==='quebrado' && e.k!=='quebrado') return;
     if(_mhF.filtro==='conq' && !r.q.length) return;
+    if(_mhF.filtro==='tras' && !r.ultIngTras) return;
     if(_mhF.filtro==='atrasado' && e.k!=='atrasado') return;
     L.push({a:a, r:r, ds:ds, st:st, e:e, fifo:fifo, ult:ult}); });
   var cnt=function(k){ return Object.keys(M.arts).filter(function(a){ var r=M.arts[a], d=(typeof DATA!=='undefined')?DATA.find(function(x){ return String(x.art)===a; }):null; return k==='conq'?r.q.length>0:mhEstado(r,d?+d.stock:null).k===k; }).length; };
@@ -2275,7 +2294,7 @@ function mhRender(){
   var chip=function(k,t){ var on=_mhF.filtro===k; return '<button onclick="_mhF.filtro=\''+k+'\';mhRender()" style="padding:5px 11px;border-radius:14px;border:1px solid '+(on?'#1d1d1f':'#d2d2d7')+';background:'+(on?'#1d1d1f':'#fff')+';color:'+(on?'#fff':'#1d1d1f')+';font-size:12px;cursor:pointer">'+t+'</button>'; };
   h+='<div style="background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:8px;font-size:12px;color:#6e6e73">'+M.archivos.map(function(x){ return '· '+x; }).join('<br>')+
     '<br><b style="color:#1d1d1f">'+nf(M.nIng)+'</b> ingresos a la suc 1 · cubre: '+Object.keys(M.cov).sort().map(function(k){ return (k==='ven'?'clientes':k==='tr'?'salidas a suc.':'ingresos de suc '+k.slice(3))+' '+mhF(M.cov[k][0])+'–'+mhF(M.cov[k][1]); }).join(' · ')+(M.hayVentas?'':' · <span style="color:#a95450">⚠️ falta el listado de remitos a clientes: sin él no se calculan quiebres</span>')+'</div>';
-  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">'+chip('todos','Todos · '+Object.keys(M.arts).length)+chip('quebrado','⚠️ Sin stock ahora · '+cnt('quebrado'))+chip('conq','Con quiebres · '+cnt('conq'))+chip('atrasado','Reposición atrasada · '+cnt('atrasado'))+
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">'+chip('todos','Todos · '+Object.keys(M.arts).length)+chip('quebrado','⚠️ Sin stock ahora · '+cnt('quebrado'))+chip('conq','Con quiebres · '+cnt('conq'))+chip('atrasado','Reposición atrasada · '+cnt('atrasado'))+chip('tras','🔁 Solo traspaso (gomas viejas) · '+Object.keys(M.arts).filter(function(a){ return M.arts[a].ultIngTras; }).length)+
     '<input placeholder="Buscar art., medida, diseño…" value="'+errEsc(_mhF.q)+'" oninput="_mhF.q=this.value;clearTimeout(window._mhT);window._mhT=setTimeout(mhRender,250)" style="flex:1;min-width:180px;padding:6px 10px;border:1px solid #d2d2d7;border-radius:8px;font-size:12px">'+
     '<select onchange="_mhF.orden=this.value;mhRender()" style="padding:6px;border:1px solid #d2d2d7;border-radius:8px;font-size:12px">'+[['ultIng','Último ingreso'],['quiebres','Más quiebres'],['antig','Stock más viejo'],['salidas','Más salidas']].map(function(x){ return '<option value="'+x[0]+'"'+(o===x[0]?' selected':'')+'>Ordenar: '+x[1]+'</option>'; }).join('')+'</select></div>';
   var th=function(t,r){ return '<th style="padding:7px 8px;text-align:'+(r?'right':'left')+';white-space:nowrap">'+t+'</th>'; };
@@ -2284,7 +2303,7 @@ function mhRender(){
     L.slice(0,400).map(function(x,i){ var r=x.r, uq=r.q.length?r.q[r.q.length-1]:null;
       return '<tr onclick="_mhVer=\''+x.a+'\';mhRender()" style="cursor:pointer;border-top:1px solid #f0f0f0;'+(i%2?'background:#fafafa':'')+'"><td style="padding:6px 8px;font-weight:700">'+x.a+'</td><td style="padding:6px 8px;white-space:nowrap">'+errEsc(x.ds)+'</td>'+
         '<td style="padding:6px 8px;text-align:right">'+(x.st==null?'<span style="color:#c7c7cc">—</span>':nf(x.st))+'</td>'+
-        '<td style="padding:6px 8px;white-space:nowrap">'+(x.ult?mhF(x.ult[0])+' <span style="color:#86868b">· '+nf(x.ult[1])+' un. de suc '+x.ult[2]+' · hace '+(mhHoy()-x.ult[0])+' d</span>':'<span style="color:#c7c7cc">sin ingresos</span>')+(r.ultTras?'<div style="font-size:11px;color:#6e6e73">↪ traspaso de suc '+r.ultTras[2]+' el '+mhF(r.ultTras[0])+' · '+nf(r.ultTras[1])+' un.</div>':'')+'</td>'+
+        '<td style="padding:6px 8px;white-space:nowrap">'+(x.ult?mhF(x.ult[0])+' <span style="color:#86868b">· '+nf(x.ult[1])+' un. de suc '+x.ult[2]+(r.ultIngTras?' <b style="color:#8f7430">(traspaso · gomas viejas)</b>':'')+' · hace '+(mhHoy()-x.ult[0])+' d</span>':'<span style="color:#c7c7cc">sin ingresos</span>')+(r.ultTras&&!r.ultIngTras?'<div style="font-size:11px;color:#6e6e73">↪ traspaso de suc '+r.ultTras[2]+' el '+mhF(r.ultTras[0])+' · '+nf(r.ultTras[1])+' un.</div>':'')+'</td>'+
         '<td style="padding:6px 8px;white-space:nowrap">'+(r.cadaIng?r.cadaIng+' días':'—')+'</td>'+
         '<td style="padding:6px 8px;white-space:nowrap">'+(x.fifo&&x.fifo.f!=null?(x.fifo.completo?'':'antes del ')+mhF(x.fifo.f):'—')+'</td>'+
         '<td style="padding:6px 8px;text-align:right">'+nf(r.salTot)+'</td>'+
@@ -2313,7 +2332,7 @@ function mhExcel(){
   try{ var M=mhGet(); if(!M) return;
     var aoa=[['ARTÍCULO','MEDIDA / DISEÑO','STOCK HOY','ÚLTIMO INGRESO','CANT. ÚLTIMO INGRESO','DESDE SUC.','DÍAS DESDE ÚLTIMO INGRESO','ENTRA CADA (DÍAS)','STOCK QUE QUEDA ENTRÓ','SALIDAS EN EL PERÍODO','QUIEBRES','ÚLTIMO QUIEBRE DESDE','ÚLTIMO QUIEBRE HASTA','DÍAS SIN STOCK (ÚLTIMO)','DÍAS SIN STOCK (TOTAL)','ESTADO','ÚLTIMO TRASPASO','CANT. TRASPASO','TRASPASO DE SUC.']];
     Object.keys(M.arts).forEach(function(a){ var r=M.arts[a], d=(typeof DATA!=='undefined')?DATA.find(function(x){ return String(x.art)===a; }):null, st=d?+d.stock:null, u=r.ultIng, ut=r.ultTras, uq=r.q.length?r.q[r.q.length-1]:null, fi=mhFifo(r,st);
-      aoa.push([+a||a, d?(d.med+' '+(d.diseno||'')):(M.desc[a]||''), st, u?mhF(u[0]):'', u?u[1]:'', u?u[2]:'', u?mhHoy()-u[0]:'', r.cadaIng||'', fi&&fi.f!=null?(fi.completo?'':'antes del ')+mhF(fi.f):'', r.salTot, r.q.length, uq?mhF(uq[0]):'', uq?mhF(uq[1]):'', uq?uq[2]:'', r.q.reduce(function(t,x){ return t+x[2]; },0), mhEstado(r,st).t, ut?mhF(ut[0]):'', ut?ut[1]:'', ut?ut[2]:'']); });
+      aoa.push([+a||a, d?(d.med+' '+(d.diseno||'')):(M.desc[a]||''), st, u?mhF(u[0]):'', u?u[1]:'', u?(r.ultIngTras?u[2]+' (traspaso · gomas viejas)':u[2]):'', u?mhHoy()-u[0]:'', r.cadaIng||'', fi&&fi.f!=null?(fi.completo?'':'antes del ')+mhF(fi.f):'', r.salTot, r.q.length, uq?mhF(uq[0]):'', uq?mhF(uq[1]):'', uq?uq[2]:'', r.q.reduce(function(t,x){ return t+x[2]; },0), mhEstado(r,st).t, ut?mhF(ut[0]):'', ut?ut[1]:'', ut?ut[2]:'']); });
     var ws=XLSX.utils.aoa_to_sheet(aoa); ws['!cols']=aoa[0].map(function(t){ return {wch:Math.max(10,Math.min(28,t.length+2))}; });
     var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Ingresos y quiebres'); XLSX.writeFile(wb,'Ingresos_y_quiebres_'+new Date().toISOString().slice(0,10)+'.xlsx');
   }catch(e){ showToast('❌ No se pudo exportar'); }
@@ -2359,8 +2378,8 @@ function mhLineaDOT(r, artDots, M){
   if(!x) return '<div style="font-size:11px;color:#c7c7cc;margin-top:4px">📦 sin movimientos en los listados cargados</div>';
   var u=x.ultIng, L=mhLotes(x, r.stock), cmp=mhComparar(r, artDots, M), TR=mhTras();
   var lot=L.lotes.length?L.lotes.map(function(l){ return mhF(l[0])+' ('+l[1]+(TR.indexOf(l[2])>=0?' traspaso':'')+')'; }).join(' · ')+(L.sinDato?' · '+L.sinDato+' de antes de '+mhF(M.cov&&Object.keys(M.cov).length?M.desde:null):''):'';
-  return '<div style="font-size:11px;color:#6e6e73;margin-top:5px;line-height:1.5">📦 '+(u?'Último ingreso <b style="color:#1d1d1f">'+mhF(u[0])+'</b> · '+u[1]+' un. de suc '+u[2]:'sin ingresos nuevos registrados')+
-    (x.ultTras?' · <b style="color:#8f7430">traspaso</b> de suc '+x.ultTras[2]+' el '+mhF(x.ultTras[0])+' ('+x.ultTras[1]+' un., gomas viejas)':'')+
+  return '<div style="font-size:11px;color:#6e6e73;margin-top:5px;line-height:1.5">📦 '+(u?'Último ingreso <b style="color:#1d1d1f">'+mhF(u[0])+'</b> · '+u[1]+' un. de suc '+u[2]+(x.ultIngTras?' <b style="color:#8f7430">(traspaso · gomas viejas)</b>':''):'sin ingresos nuevos registrados')+
+    (x.ultTras&&!x.ultIngTras?' · <b style="color:#8f7430">traspaso</b> de suc '+x.ultTras[2]+' el '+mhF(x.ultTras[0])+' ('+x.ultTras[1]+' un., gomas viejas)':'')+
     (lot?' · <span title="Con el stock de hoy y saliendo primero lo más viejo">debería quedar: '+lot+'</span>':'')+
     (x.q.length?' · <span style="color:#a95450">'+x.q.length+' quiebre(s), último '+mhF(x.q[x.q.length-1][0])+'–'+mhF(x.q[x.q.length-1][1])+'</span>':'')+
     (cmp&&cmp.alerta?'<div style="color:#8f7430;font-weight:600">⚠️ '+cmp.msgs.join(' · ')+'</div>':'')+'</div>';
