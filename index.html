@@ -734,6 +734,7 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
 .frente-block.open .frente-grid{display:block}
 .nivel-row{display:flex;gap:3px;margin-bottom:3px;align-items:center}
 .nivel-label{font-size:10px;color:#86868b;width:20px;text-align:center;flex-shrink:0;font-weight:600}
+.nivel-label.conpct{width:38px;line-height:1.15}.nivel-label .npct{display:block;font-size:9.5px;font-weight:800}
 .celdas{display:flex;gap:2px}
 .celda{width:30px;height:38px;border-radius:4px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:7px;font-weight:600;color:#fff;flex-shrink:0;transition:transform .1s;overflow:hidden;padding:2px;text-align:center;line-height:1.1;position:relative}
 .celda:active{transform:scale(.9)}
@@ -1254,6 +1255,7 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
 
     <div style="margin-bottom:8px">
       <button onclick="detectarPosicionesFantasma()" style="margin-top:8px;padding:6px 12px;background:#fff3cd;color:#856404;border:1px solid #ffe4a0;border-radius:8px;font-size:11px;font-weight:600;cursor:pointer">🩺 Detectar posiciones fantasma</button>
+      <button onclick="rackLogVer()" id="rack-log-btn" style="margin-top:8px;margin-left:6px;padding:6px 12px;background:#fff;color:#1d1d1f;border:1px solid #d2d2d7;border-radius:8px;font-size:11px;font-weight:600;cursor:pointer">🧾 Registro de cambios</button>
       <div id="mapa-fantasma-resultado" style="margin-top:6px"></div>
     </div>
     <div id="mapa-container"></div>
@@ -4346,9 +4348,20 @@ function celldaColor(unidades, max){
   return 'bajo-pos';
 }
 
+// Posición ocupada = tiene unidades cargadas (el principal o alguno de los compartidos)
+function posOcupada(a){ return !!(a && (((+a.unidades||0)>0) || (a.compartidos||[]).some(function(c){ return c && (+c.unidades||0)>0; }))); }
+function pctColor(p){ return p>=90?'#d70015':p>=65?'#ff9500':'#34c759'; }
 function renderMapa(){
   const container=document.getElementById('mapa-container');
   let html='';
+  // Ocupación general y por nivel (todos los frentes)
+  (function(){ let tot=0, occ=0; const pn={};
+    FRENTES.forEach(f=>f.niveles.forEach(n=>{ pn[n]=pn[n]||{t:0,o:0}; for(let m=1;m<=f.modulos;m++){ const id=`${f.id}-N${n}-P${String(m).padStart(2,'0')}`; tot++; pn[n].t++; if(posOcupada(ASIGN[id])){ occ++; pn[n].o++; } } }));
+    const p=tot?Math.round(occ/tot*100):0;
+    html+=`<div style="background:#fff;border:1px solid #e5e5ea;border-radius:12px;padding:10px 14px;margin-bottom:10px;display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+      <div><div style="font-size:11px;color:#86868b">Ocupación general</div><div style="font-size:24px;font-weight:800;color:${pctColor(p)}">${p}% <span style="font-size:12px;font-weight:500;color:#6e6e73">${occ} / ${tot} posiciones</span></div></div>
+      ${Object.keys(pn).sort((a,b)=>b-a).map(n=>{ const q=pn[n].t?Math.round(pn[n].o/pn[n].t*100):0; return `<div style="min-width:90px"><div style="font-size:11px;color:#86868b">Nivel ${n}</div><div style="font-size:16px;font-weight:800;color:${pctColor(q)}">${q}% <span style="font-size:11px;font-weight:500;color:#86868b">${pn[n].o}/${pn[n].t}</span></div></div>`; }).join('')}
+    </div>`; })();
   FRENTES.forEach((f,fi)=>{
     if(fi===5) html+='<div class="pasillo-label">── PASILLO CENTRAL ──</div>';
 
@@ -4360,11 +4373,12 @@ function renderMapa(){
     if(f.id==='7S') html += renderBloquePuntera('7'); // entre 6N y 7S
 
     const totalPos=f.niveles.length*f.modulos;
-    const asignCount=Object.keys(ASIGN).filter(k=>k.startsWith(f.id+'-')&&ASIGN[k]).length;
+    const asignCount=Object.keys(ASIGN).filter(k=>k.startsWith(f.id+'-')&&posOcupada(ASIGN[k])).length;
+    const fPct=totalPos?Math.round(asignCount/totalPos*100):0;
     html+=`<div class="frente-block" id="fb-${f.id}">
       <div class="frente-header" onclick="toggleFrente('${f.id}')">
         <span class="frente-name">${f.label}</span>
-        <span class="frente-stats">${asignCount}/${totalPos} pos.</span>
+        <span class="frente-stats">${asignCount}/${totalPos} pos. · <b style="color:${pctColor(fPct)}">${fPct}%</b></span>
         <span class="frente-arrow">▼</span>
       </div>
       <div class="frente-grid">
@@ -4373,7 +4387,9 @@ function renderMapa(){
     html+='</div>';
     [...f.niveles].sort((a,b)=>b-a).forEach(n=>{
       if(_nivelFiltro!=='all' && _nivelFiltro!==`N${n}`) return;
-      html+=`<div class="nivel-row"><div class="nivel-label">N${n}</div><div class="celdas">`;
+      let _no=0; for(let m=1;m<=f.modulos;m++){ if(posOcupada(ASIGN[`${f.id}-N${n}-P${String(m).padStart(2,'0')}`])) _no++; }
+      const _np=f.modulos?Math.round(_no/f.modulos*100):0;
+      html+=`<div class="nivel-row"><div class="nivel-label conpct" title="${_no} de ${f.modulos} posiciones ocupadas">N${n}<span class="npct" style="color:${pctColor(_np)}">${_np}%</span></div><div class="celdas">`;
       for(let m=1;m<=f.modulos;m++){
         const posId=`${f.id}-N${n}-P${String(m).padStart(2,'0')}`;
         const asig=ASIGN[posId];
@@ -4548,7 +4564,7 @@ function showModalOcupada(posId,art,mantenerComp){
   const pct=maxEfectivo?Math.round((currentUnidades/maxEfectivo)*100):0;
   const barColor=pct>=66?'#34c759':pct>=33?'#ff9500':'#d70015';
   document.getElementById('modal-content').innerHTML=`
-    <div class="modal-pos">📍 ${posId}</div>
+    <div class="modal-pos">📍 ${posId} · <b style="color:#1d1d1f">Art. ${art.art}</b></div>
     <div class="modal-medida">${art.med}</div>
     <div class="modal-sub">${art.diseno}${art.uso?' · '+art.uso:''} — ${art.prov}</div>
     <div class="badges" style="margin-bottom:14px">
@@ -4563,22 +4579,105 @@ function showModalOcupada(posId,art,mantenerComp){
     </div>
     <div class="unid-control">
       <div class="unid-title">Unidades en esta posición</div>
-      <div class="unid-row">
-        <button class="unid-btn menos" onclick="cambiarUnidades(-1)">−</button>
-        <div class="unid-num" id="unid-num">${currentUnidades}</div>
-        <button class="unid-btn mas" onclick="cambiarUnidades(1)">+</button>
+      <div class="unid-row" style="justify-content:center;gap:10px;align-items:center">
+        <input type="number" id="unid-input" min="0" inputmode="numeric" value="${currentUnidades}" oninput="setUnidadesInput(this.value)" onfocus="this.select()"
+          style="width:130px;font-size:34px;font-weight:800;text-align:center;padding:6px;border:2px solid #d2d2d7;border-radius:12px">
+        <div style="font-size:13px;color:#6e6e73">un.<br><b id="unid-pct" style="font-size:15px;color:${barColor}">${pct}%</b></div>
       </div>
       <div class="unid-max">Referencia: ${maxEfectivo} un.${comp.length>0?' (mitad del pallet)':' por pallet'} — se puede superar si hay unidades sueltas</div>
-      <div class="barra-pos"><div class="barra-pos-fill" id="barra-fill" style="width:${pct}%;background:${barColor}"></div></div>
+      <div class="barra-pos"><div class="barra-pos-fill" id="barra-fill" style="width:${Math.min(100,pct)}%;background:${barColor}"></div></div>
+    </div>
+    <div style="margin-top:8px">
+      <input type="text" id="cambiar-art" placeholder="🔄 Cambiar por otro artículo: código, medida o diseño…" oninput="buscarArtReemplazo(this.value)" autocomplete="off" style="width:100%;padding:9px 10px;border:1px solid #d2d2d7;border-radius:10px;font-size:13px">
+      <div id="cambiar-art-res" style="max-height:170px;overflow-y:auto"></div>
+      <div id="cambiar-art-sel"></div>
     </div>
     ${posMultiArt(posId) ? htmlCompartidosEditables(posId) : ''}
     ${(()=>{if(posMultiArt(posId))return '';const comp=(ASIGN[posId]||{}).compartidos||[];if(!comp.length)return '';return '<div style="background:#f5f5f7;border-radius:10px;padding:10px 12px;margin-top:8px"><div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;color:#86868b;margin-bottom:6px">Comparte posición con:</div>'+comp.map(c=>{const ca=DATA.find(r=>r.art==c.art);if(!ca)return '';return '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:.5px solid #e5e5ea"><div><div style="font-size:12px;font-weight:600">'+ca.med+' — '+ca.diseno+'</div><div style="font-size:10px;color:#86868b">'+ca.prov+'</div></div><span style="font-size:12px;font-weight:700;color:#0071e3">'+c.unidades+' un.</span></div>';}).join('')+'</div>';})()}
-    <div class="btn-row">
-      <button class="btn-primary" onclick="guardarUnidades()">💾 Guardar</button>
+    <div class="btn-row" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+      <button class="btn-primary" onclick="guardarUnidades()">✏️ Modificar</button>
       <button class="btn-danger" onclick="vaciarPosicion()">🗑️ Vaciar</button>
-    </div>
-    <button class="btn-secondary" onclick="closeModalDirect()">Cancelar</button>`;
+      <button class="btn-secondary" style="margin:0" onclick="closeModalDirect()">Cancelar</button>
+    </div>`;
+  if(!mantenerComp) window._artNuevo=null;
   document.getElementById('modal-bg').classList.add('show');
+  setTimeout(function(){ var i=document.getElementById('unid-input'); if(i){ i.focus(); i.select(); } },150);
+}
+function setUnidadesInput(v){
+  currentUnidades=Math.max(0,parseInt(v,10)||0);
+  const a=ASIGN[currentPosId]||{}, comp=a.compartidos||[], mx=comp.length?Math.floor(currentMax/2):currentMax;
+  const pct=mx?Math.round(currentUnidades/mx*100):0, col=pct>=66?'#34c759':pct>=33?'#ff9500':'#d70015';
+  const f=document.getElementById('barra-fill'); if(f){ f.style.width=Math.min(100,pct)+'%'; f.style.background=col; }
+  const t=document.getElementById('unid-pct'); if(t){ t.textContent=pct+'%'; t.style.color=col; }
+}
+function buscarArtReemplazo(q){
+  const res=document.getElementById('cambiar-art-res'); if(!res) return;
+  if(!q||q.length<2){ res.innerHTML=''; return; }
+  const ql=q.toLowerCase(), actual=String((ASIGN[currentPosId]||{}).art);
+  const found=DATA.filter(r=>String(r.art)!==actual && (r.art+' '+r.diseno+' '+r.med+' '+r.prov).toLowerCase().includes(ql)).slice(0,8);
+  res.innerHTML=found.length?found.map(r=>`<div class="search-result-item" onclick="elegirArtReemplazo(${r.art})"><div style="font-weight:600;font-size:13px">${r.med} — ${r.diseno} <span style="color:#86868b;font-weight:400">(${r.art})</span></div><div style="font-size:11px;color:#86868b">${r.prov} · stock FP ${(r.stock||0).toLocaleString('es-AR')} · pallet ${r.max_pos||'—'} un.</div></div>`).join(''):'<div style="color:#86868b;font-size:12px;padding:6px">Sin resultados</div>';
+}
+function elegirArtReemplazo(artId){
+  const r=DATA.find(x=>x.art==artId); if(!r) return; window._artNuevo=r.art;
+  const res=document.getElementById('cambiar-art-res'); if(res) res.innerHTML='';
+  const inp=document.getElementById('cambiar-art'); if(inp) inp.value='';
+  const sel=document.getElementById('cambiar-art-sel');
+  if(sel) sel.innerHTML=`<div style="margin-top:6px;background:#fff4e0;border:1px solid #ffd28a;border-radius:10px;padding:8px 10px;font-size:12.5px">🔄 Al tocar <b>Modificar</b> se reemplaza por <b>${r.art}</b> · ${r.med} — ${r.diseno} <button onclick="window._artNuevo=null;this.parentNode.remove()" style="float:right;border:none;background:none;color:#d70015;cursor:pointer">✕</button></div>`;
+  currentMax=(PALL_BASE&&PALL_BASE[String(r.art)]?PALL_BASE[String(r.art)].p_rack:0)||r.max_pos||0;
+  const ui=document.getElementById('unid-input'); if(ui){ ui.value=Math.min(r.stock||0, currentMax||r.stock||0); setUnidadesInput(ui.value); ui.focus(); ui.select(); }
+}
+// ── Registro de cambios del rack (antes → después), para que el operario verifique día a día ──
+function rackLogGet(){ try{ var L=JSON.parse(localStorage.getItem('wms_rack_log')||'[]'); return Array.isArray(L)?L:[]; }catch(e){ return []; } }
+function rackLogAdd(pos, accion, antes, despues){
+  try{ var L=rackLogGet(), d=new Date(), p=function(x){ return String(x).padStart(2,'0'); };
+    var a=antes||{}, b=despues||{};
+    if(String(a.art||'')===String(b.art||'') && (+a.u||0)===(+b.u||0) && accion!=='vaciar') return;
+    L.unshift({id:'rl'+Date.now().toString(36)+Math.random().toString(36).slice(2,5), ts:Date.now(), dia:d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()), hora:p(d.getHours())+':'+p(d.getMinutes()),
+      pos:pos, acc:accion, artA:a.art||'', uA:+a.u||0, artD:b.art||'', uD:+b.u||0, user:(typeof wmsUsuario==='function'?wmsUsuario():'')});
+    localStorage.setItem('wms_rack_log', JSON.stringify(L.slice(0,3000)));
+  }catch(e){ console.warn('rackLogAdd', e); }
+}
+function _rlArt(a){ if(!a) return '<span style="color:#c7c7cc">vacía</span>'; var r=DATA.find(function(x){ return String(x.art)===String(a); }); return '<b>'+a+'</b>'+(r?' <span style="color:#86868b">'+errEsc(r.med+' '+(r.diseno||''))+'</span>':''); }
+function rackLogVer(dia){
+  var L=rackLogGet(), hoy=new Date(), p=function(x){ return String(x).padStart(2,'0'); };
+  dia=dia||(hoy.getFullYear()+'-'+p(hoy.getMonth()+1)+'-'+p(hoy.getDate()));
+  var soloPend=!!window._rlSoloPend, F=L.filter(function(x){ return x.dia===dia && (!soloPend || !x.ok); });
+  var dias={}; L.forEach(function(x){ dias[x.dia]=dias[x.dia]||{n:0,p:0}; dias[x.dia].n++; if(!x.ok) dias[x.dia].p++; });
+  var prev=document.getElementById('rl-modal'); if(prev) prev.remove();
+  var bg=document.createElement('div'); bg.id='rl-modal';
+  bg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto';
+  bg.onclick=function(e){ if(e.target===bg) bg.remove(); };
+  var acc={asignar:'Asignó',modificar:'Modificó',reemplazar:'Reemplazó',vaciar:'Vació'};
+  bg.innerHTML='<div style="background:#fff;border-radius:14px;padding:16px;width:100%;max-width:860px;font-size:12.5px">'+
+    '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:16px">🧾 Registro de cambios — Mapa Racks</b>'+
+    '<input type="date" value="'+dia+'" onchange="rackLogVer(this.value)" style="margin-left:auto;padding:5px 8px;border:1px solid #d2d2d7;border-radius:8px">'+
+    '<label style="font-size:12px;display:flex;gap:4px;align-items:center"><input type="checkbox" '+(soloPend?'checked':'')+' onchange="window._rlSoloPend=this.checked;rackLogVer(\''+dia+'\')">solo sin verificar</label>'+
+    '<button onclick="rackLogImprimir(\''+dia+'\')" style="padding:6px 12px;border:none;border-radius:8px;background:#1d1d1f;color:#fff;font-weight:600;cursor:pointer">🖨️ Hoja para el operario</button>'+
+    '<button onclick="this.closest(\'#rl-modal\').remove()" style="padding:6px 10px;border:none;border-radius:8px;background:#f2f2f7;cursor:pointer">✕</button></div>'+
+    '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px">'+Object.keys(dias).sort().reverse().slice(0,10).map(function(d){ return '<button onclick="rackLogVer(\''+d+'\')" style="font-size:11px;padding:3px 9px;border-radius:12px;cursor:pointer;border:1px solid '+(d===dia?'#1d1d1f':'#d2d2d7')+';background:'+(d===dia?'#1d1d1f;color:#fff':'#fff')+'">'+d.slice(8)+'/'+d.slice(5,7)+' · '+dias[d].n+(dias[d].p?' <span style="color:'+(d===dia?'#ffd28a':'#d70015')+'">('+dias[d].p+' sin verif.)</span>':' ✓')+'</button>'; }).join('')+'</div>'+
+    (F.length?'<table style="width:100%;border-collapse:collapse"><tr style="background:#f5f5f7;text-align:left"><th style="padding:6px">Hora</th><th>Posición</th><th>Acción</th><th>Antes</th><th>Después</th><th>Usuario</th><th style="text-align:center">Verificado</th></tr>'+
+      F.map(function(x){ return '<tr style="border-top:1px solid #f0f0f0;'+(x.ok?'background:#f3fbf5':'')+'"><td style="padding:6px">'+x.hora+'</td><td><b>'+x.pos+'</b></td><td>'+(acc[x.acc]||x.acc)+'</td>'+
+        '<td>'+_rlArt(x.artA)+(x.artA?' · '+x.uA+' un.':'')+'</td><td>'+_rlArt(x.artD)+(x.artD?' · <b>'+x.uD+'</b> un.':'')+'</td><td>'+errEsc(x.user||'')+'</td>'+
+        '<td style="text-align:center"><label style="cursor:pointer"><input type="checkbox" '+(x.ok?'checked':'')+' onchange="rackLogVerif(\''+x.id+'\',this.checked,\''+dia+'\')"> '+(x.ok?'<span style="font-size:10.5px;color:#3f7d55">'+errEsc(x.okU||'')+' '+(x.okH||'')+'</span>':'')+'</label></td></tr>'; }).join('')+'</table>'
+      :'<div style="color:#86868b;padding:20px;text-align:center">Sin cambios '+(soloPend?'sin verificar ':'')+'este día.</div>')+
+    '<div style="font-size:11px;color:#86868b;margin-top:8px">Se anota cada cambio hecho a mano en una posición (asignar, modificar cantidad, reemplazar artículo, vaciar). El operario va a la posición, controla que esté como dice "Después" y lo tilda.</div></div>';
+  document.body.appendChild(bg);
+}
+function rackLogVerif(id, ok, dia){
+  var L=rackLogGet(), x=L.find(function(y){ return y.id===id; }); if(!x) return;
+  if(ok){ x.ok=true; x.okU=(typeof wmsUsuario==='function'?wmsUsuario():''); x.okH=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}); } else { delete x.ok; delete x.okU; delete x.okH; }
+  try{ localStorage.setItem('wms_rack_log', JSON.stringify(L)); }catch(e){}
+  rackLogVer(dia);
+}
+function rackLogImprimir(dia){
+  var F=rackLogGet().filter(function(x){ return x.dia===dia; }).reverse(), E=function(t){ return errEsc(String(t==null?'':t)); };
+  var art=function(a){ if(!a) return 'vacía'; var r=DATA.find(function(x){ return String(x.art)===String(a); }); return a+(r?' · '+r.med+' '+(r.diseno||''):''); };
+  var html='<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Control de cambios rack '+dia+'</title><style>@page{size:A4;margin:10mm}body{font-family:Arial,sans-serif;font-size:11px}h1{font-size:15px;margin:0 0 2px}.s{color:#555;font-size:10px;margin-bottom:8px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:5px;text-align:left}th{background:#eee}td.c{width:16mm}</style></head><body>'+
+    '<h1>Control de cambios — Mapa Racks</h1><div class="s">Día '+dia.split('-').reverse().join('/')+' · '+F.length+' cambios · Operario: ______________________</div>'+
+    '<table><tr><th>Hora</th><th>Posición</th><th>Antes</th><th>Debe estar (después)</th><th>Hizo</th><th>OK</th><th>Obs.</th></tr>'+
+    F.map(function(x){ return '<tr><td>'+x.hora+'</td><td><b>'+x.pos+'</b></td><td>'+E(art(x.artA))+(x.artA?' · '+x.uA+' un.':'')+'</td><td><b>'+E(art(x.artD))+(x.artD?' · '+x.uD+' un.':'')+'</b></td><td>'+E(x.user||'')+'</td><td class="c">'+(x.ok?'✓':'')+'</td><td style="width:30mm"></td></tr>'; }).join('')+
+    '</table><scr'+'ipt>setTimeout(function(){window.print()},400)<'+'/scr'+'ipt></body></html>';
+  _wmsPrint(html);
 }
 
 function htmlCompartidosEditables(posId){
@@ -4655,6 +4754,14 @@ function cambiarUnidades(delta){
 
 function guardarUnidades(){
   if(!ASIGN[currentPosId])return;
+  const _ui=document.getElementById('unid-input'); if(_ui) currentUnidades=Math.max(0,parseInt(_ui.value,10)||0);
+  const _antes={art:ASIGN[currentPosId].art, u:+ASIGN[currentPosId].unidades||0};
+  if(window._artNuevo && String(window._artNuevo)!==String(ASIGN[currentPosId].art)){
+    ASIGN[currentPosId].art=window._artNuevo; registrarMovimiento(currentPosId, window._artNuevo, 'reemplazar', currentUnidades);
+    try{ vaciarArticuloDePunteras(window._artNuevo); }catch(e){}
+  }
+  rackLogAdd(currentPosId, String(_antes.art)!==String(ASIGN[currentPosId].art)?'reemplazar':'modificar', _antes, {art:ASIGN[currentPosId].art, u:currentUnidades});
+  window._artNuevo=null;
   ASIGN[currentPosId].unidades=currentUnidades;
   ASIGN[currentPosId].confirmadoAvance=true;
   if(posMultiArt(currentPosId) && _compEdit){
@@ -4672,10 +4779,11 @@ function guardarUnidades(){
   // Refresh stock view if active
   if(document.getElementById('view-stock').classList.contains('active')) render();
   if(document.getElementById('view-repo').classList.contains('active')) renderReposicion();
-  showToast('✅ Guardado: '+currentUnidades+' unidades');
+  showToast('✅ Modificado: '+currentUnidades+' unidades');
 }
 
 function vaciarPosicion(){
+  var _a0 = ASIGN[currentPosId]||{}; rackLogAdd(currentPosId, 'vaciar', {art:_a0.art, u:+_a0.unidades||0}, {art:'', u:0});
   var _c = (_compEdit && posMultiArt(currentPosId)) ? _compEdit : ((ASIGN[currentPosId]||{}).compartidos||[]);
   if(_c.length && confirm('Esta posición tiene '+(_c.length+1)+' artículos.\n\nAceptar = sacar solo el principal (el siguiente pasa a principal)\nCancelar = vaciar la posición completa')){
     var nx = _c[0];
@@ -4716,6 +4824,7 @@ function seleccionarArt(artId){
   currentUnidades=currentMax; // arranca lleno por defecto
   ASIGN[currentPosId]={art:artId,unidades:currentUnidades};
   registrarMovimiento(currentPosId, artId, 'asignar', currentUnidades);
+  rackLogAdd(currentPosId, 'asignar', {art:'',u:0}, {art:artId, u:currentUnidades});
   saveAsign();
   const sacadoDePuntera = vaciarArticuloDePunteras(artId);
   if(sacadoDePuntera>0) showToast('📦 '+sacadoDePuntera+' un. sacadas de puntera — ahora está en '+currentPosId);
@@ -9946,8 +10055,14 @@ function hojaEstadoDeposito(){
   if(I) Object.keys(I.arts).forEach(function(k){ var a=I.arts[k], d=DATA.find(function(x){ return String(x.art)===k; }), o=gp((d&&d.prov)||a.prov);
     o.d+=(a.disc||0); o.n+=(a.dan||0); tot.d+=(a.disc||0); tot.n+=(a.dan||0); });
   var provs=Object.keys(P).filter(function(k){ var o=P[k]; return o.r||o.c||o.d||o.n; }).sort(function(a,b){ var A=P[a],B=P[b]; return (B.r+B.c+B.d+B.n)-(A.r+A.c+A.d+A.n); });
-  var MAXP=18, resto=provs.slice(MAXP), filasP=provs.slice(0,MAXP).map(function(k){ return [k,P[k]]; });
-  if(resto.length){ var o2={r:0,c:0,d:0,n:0}; resto.forEach(function(k){ ['r','c','d','n'].forEach(function(f){ o2[f]+=P[k][f]; }); }); filasP.push(['Otros ('+resto.length+')',o2]); }
+  // se muestran los proveedores con 100 un. o más; el resto va junto en "Otros" (así el total cierra igual)
+  var tP=function(k){ var o=P[k]; return o.r+o.c+o.d+o.n; }, grandes=provs.filter(function(k){ return tP(k)>=100; }), resto=provs.filter(function(k){ return tP(k)<100; });
+  var filasP=grandes.map(function(k){ return [k,P[k]]; });
+  if(resto.length){ var o2={r:0,c:0,d:0,n:0}; resto.forEach(function(k){ ['r','c','d','n'].forEach(function(f){ o2[f]+=P[k][f]; }); }); filasP.push(['Otros ('+resto.length+' proveedores con menos de 100 un.)',o2]); }
+  // ocupación del Mapa Racks (posiciones con algo cargado / total de posiciones)
+  var rkTot=0, rkOcc=0; try{ FRENTES.forEach(function(f){ rkTot+=f.niveles.length*f.modulos; });
+    Object.keys(ASIGN).forEach(function(k){ var a=ASIGN[k]; if(a && (((+a.unidades||0)>0) || (a.compartidos||[]).some(function(c){ return c&&(+c.unidades||0)>0; }))) rkOcc++; }); }catch(e){}
+  if(!rkTot) rkTot=448;
   var td=function(v,b){ return '<td class="n">'+(v?(b?'<b>'+nf(v)+'</b>':nf(v)):'<span class="g">—</span>')+'</td>'; };
   // 3) movimientos del mes (tránsitos confirmados) y pendientes
   var trs=[]; try{ trs=transitoGetAll(); }catch(e){}
@@ -9968,6 +10083,10 @@ function hojaEstadoDeposito(){
   // 6) nave
   var R=null; try{ R=planoDatos(); }catch(e){}
   var movInd=0; try{ movInd=indMovs().length; }catch(e){}
+  var pctCol=function(f){ return f>=0.9?'#c0392b':f>=0.65?'#d68910':'#2a9d4b'; };
+  var occBox=function(lbl,f,sub){ return '<div class="k"><div class="kl">'+lbl+'</div><div class="kv" style="color:'+pctCol(f)+'">'+Math.round(f*100)+'%</div>'+
+    '<div style="height:6px;background:#eee;border-radius:3px;overflow:hidden;margin:2px 0 3px"><div style="height:100%;width:'+Math.min(100,Math.round(f*100))+'%;background:'+pctCol(f)+'"></div></div><div class="ks">'+sub+'</div></div>'; };
+  var ocNave=R&&R.capM2?R.occM2/R.capM2:null;
   var box=function(lbl,v,sub,col){ return '<div class="k"><div class="kl">'+lbl+'</div><div class="kv"'+(col?' style="color:'+col+'"':'')+'>'+v+'</div>'+(sub?'<div class="ks">'+sub+'</div>':'')+'</div>'; };
   var html='<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Estado del depósito '+ahora.toLocaleDateString('es-AR')+'</title><style>'+
     '@page{size:A4;margin:9mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:10px;margin:0}'+
@@ -9975,7 +10094,7 @@ function hojaEstadoDeposito(){
     'h2{font-size:11px;margin:9px 0 4px;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid #bbb;padding-bottom:2px}'+
     '.row{display:flex;gap:6px}.k{flex:1;border:1px solid #bbb;border-radius:5px;padding:5px 8px}.kl{font-size:8.5px;color:#555;text-transform:uppercase}.kv{font-size:19px;font-weight:800;line-height:1.15}.ks{font-size:8.5px;color:#555}'+
     'table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:2px 5px;text-align:left}th{background:#eee;font-size:9px}.n{text-align:right;font-variant-numeric:tabular-nums}tr.t td{font-weight:bold;background:#f3f3f3}.g{color:#aaa}'+
-    '.cols{display:flex;gap:10px}.cols>div{flex:1;min-width:0}</style></head><body>'+
+    'table.pv td,table.pv th{padding:1.5px 5px;font-size:9.5px}.cols{display:flex;gap:10px}.cols>div{flex:1;min-width:0}</style></head><body>'+
     '<div class="top"><div><div class="s">HALPERN NEUMÁTICOS · DEPÓSITO MENDOZA</div><h1>Estado del depósito</h1></div><div class="s" style="text-align:right">'+ahora.toLocaleDateString('es-AR',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})+' · '+ahora.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})+(wmsUsuario()?'<br>Emitió: '+E(wmsUsuario()):'')+'</div></div>'+
     '<h2>Stock FP por categoría</h2><div class="row">'+catBox('PCR','#0071e3','auto/camioneta')+catBox('TBR','#e08600','camión')+catBox('OTR','#2a9d4b','Speedway / gigantes')+'</div>'+
     '<h2>Stock</h2><div class="row">'+
@@ -9983,7 +10102,11 @@ function hojaEstadoDeposito(){
       box('Independencia · discontinuo',I?nf(T.disc):'—',I?'al '+(I.fecha?mhF(I.fecha):'—'):'sin cargar','#8f7430')+
       box('Independencia · dañado',I?nf(T.dan):'—',I?(I.fechaDan?'al '+mhF(I.fechaDan):'sin listado'):'sin cargar','#a95450')+
       box('Total',nf(fp+T.disc+T.dan),'FP + Independencia')+'</div>'+
-    '<h2>Stock por proveedor</h2><table><tr><th>Proveedor</th><th class="n">FP auto / camioneta / otros</th><th class="n">FP camión R22.5</th><th class="n">Disc</th><th class="n">Dañado</th><th class="n">Total</th></tr>'+
+    '<h2>Ocupación</h2><div class="row">'+
+      occBox('Mapa Racks',rkTot?rkOcc/rkTot:0,nf(rkOcc)+' de '+nf(rkTot)+' posiciones ocupadas')+
+      (ocNave!=null?occBox('Nave · bloques',ocNave,nf(R.occM2)+' de '+nf(R.capM2)+' posiciones · '+nf(R.enBloques)+' un.'):'<div class="k"><div class="kl">Nave · bloques</div><div class="ks">Abrí una vez la pestaña Nave para que cargue el plano</div></div>')+
+      (R?'<div class="k"><div class="kl">Fuera de lugar</div><div class="kv" style="font-size:15px">'+nf(R.reubicar)+' <span style="font-size:9px;font-weight:400">a reubicar</span></div><div class="ks">'+nf(R.sinUbic)+' un. sin ubicación ('+R.sinArts+' arts)</div></div>':'')+'</div>'+
+    '<h2>Stock por proveedor <span style="font-weight:400;text-transform:none;font-size:9px;color:#666">(con 100 un. o más)</span></h2><table class="pv"><tr><th>Proveedor</th><th class="n">FP auto / camioneta / otros</th><th class="n">FP camión R22.5</th><th class="n">Disc</th><th class="n">Dañado</th><th class="n">Total</th></tr>'+
       filasP.map(function(x){ var o=x[1]; return '<tr><td>'+E(x[0])+'</td>'+td(o.r)+td(o.c)+td(o.d)+td(o.n)+td(o.r+o.c+o.d+o.n,1)+'</tr>'; }).join('')+
       '<tr class="t"><td>Total</td>'+td(tot.r)+td(tot.c)+td(tot.d)+td(tot.n)+td(tot.r+tot.c+tot.d+tot.n)+'</tr></table>'+
     '<div class="cols"><div>'+
@@ -9995,10 +10118,7 @@ function hojaEstadoDeposito(){
     '</div><div>'+
       '<h2>Diferencias a buscar</h2><table><tr><td>Faltantes</td><td class="n"><b>'+D.enContra.length+'</b> arts</td><td class="n" style="color:#a95450"><b>'+nf(fU)+'</b> un.</td></tr><tr><td>Sobrantes</td><td class="n"><b>'+D.aFavor.length+'</b> arts</td><td class="n" style="color:#3f7d55"><b>+'+nf(sU)+'</b> un.</td></tr></table>'+
       (D.enContra.length?'<table style="margin-top:4px"><tr><th>Art.</th><th>Medida / diseño</th><th class="n">Dif.</th><th>Ubicación</th></tr>'+D.enContra.slice(0,8).map(function(r){ return '<tr><td>'+E(r.art)+'</td><td>'+E(r.med+' '+r.diseno)+'</td><td class="n"><b>'+r.buscar+'</b></td><td style="font-size:8.5px">'+E(String(r.ubic||'').slice(0,40))+'</td></tr>'; }).join('')+(D.enContra.length>8?'<tr><td colspan="4" class="g">+ '+(D.enContra.length-8)+' artículos más</td></tr>':'')+'</table>':'')+
-      (R?'<h2>Nave</h2><table><tr><td>En bloques</td><td class="n"><b>'+nf(R.enBloques)+'</b> un.</td><td class="n">'+(R.capM2?Math.round(R.occM2/R.capM2*100):0)+'% · '+nf(R.occM2)+' / '+nf(R.capM2)+' pos.</td></tr>'+
-        '<tr><td>En racks</td><td class="n"><b>'+nf(R.rack)+'</b> un.</td><td class="n">'+R.rackOcc+' / '+R.rackPos+' pos.</td></tr>'+
-        '<tr><td>A reubicar</td><td class="n"><b>'+nf(R.reubicar)+'</b> un.</td><td class="n">'+R.reubArts+' arts</td></tr>'+
-        '<tr><td>Sin ubicación</td><td class="n"><b>'+nf(R.sinUbic)+'</b> un.</td><td class="n">'+R.sinArts+' arts</td></tr></table>':'')+
+
     '</div></div>'+
     '<scr'+'ipt>setTimeout(function(){window.print()},500)<'+'/scr'+'ipt></body></html>';
   if(typeof auditCtx==='function') auditCtx('Imprimió estado del depósito','');
