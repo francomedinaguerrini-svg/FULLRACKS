@@ -8809,8 +8809,12 @@ function expandirTodo(){
 }
 
 // === HISTORIAL DE MOVIMIENTOS ===
+// Log de movimientos del rack. Usa su propia clave: 'wms_mov_hist' es de Ingresos y quiebres (no es una lista)
+// y nunca debe cortar la operación que lo llama.
 function registrarMovimiento(posId, artId, tipo, unidades){
-  const hist = JSON.parse(localStorage.getItem('wms_mov_hist')||'[]');
+  try{
+  let hist = []; try{ hist = JSON.parse(localStorage.getItem('wms_rack_mov')||'[]'); }catch(e){}
+  if(!Array.isArray(hist)) hist = [];
   hist.unshift({
     fecha: new Date().toLocaleDateString('es-AR'),
     hora: new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}),
@@ -8819,7 +8823,8 @@ function registrarMovimiento(posId, artId, tipo, unidades){
     tipo: tipo, // 'asignar', 'vaciar', 'ajustar'
     unidades: unidades,
   });
-  localStorage.setItem('wms_mov_hist', JSON.stringify(hist.slice(0,200)));
+  localStorage.setItem('wms_rack_mov', JSON.stringify(hist.slice(0,200)));
+  }catch(e){ console.warn('registrarMovimiento', e); }
 }
 
 // === ALERTAS REPOSICION ===
@@ -12847,9 +12852,18 @@ function setProdTab(tab, btn){
 function getColaPedidos(){
   return JSON.parse(localStorage.getItem('wms_cola_pedidos')||'[]');
 }
-function saveColaPedidos(cola){
-  localStorage.setItem('wms_cola_pedidos', JSON.stringify(cola));
+// El detalle completo del pedido (pedidoData) solo hace falta mientras está pendiente y sin descontar.
+// Despachado, cancelado o ya descontado por el tránsito: se guarda solo el resumen (ahorra memoria).
+// No modifica la lista que se le pasa (quien llama puede seguir usando pedidoData después de guardar): devuelve una copia achicada.
+function colaCompactar(cola){
+  var n=0, out=(cola||[]).map(function(c){ if(c && c.pedidoData && (c.estado!=='pendiente' || c.descontado)){ n++; var o=Object.assign({},c); delete o.pedidoData; return o; } return c; });
+  return {lista:out, n:n};
 }
+function saveColaPedidos(cola){
+  localStorage.setItem('wms_cola_pedidos', JSON.stringify(colaCompactar(cola).lista));
+}
+// Una vez al abrir: achica lo que ya estaba guardado
+setTimeout(function(){ try{ var r=colaCompactar(getColaPedidos()); if(r.n){ localStorage.setItem('wms_cola_pedidos', JSON.stringify(r.lista)); console.log('Cola de pedidos compactada:', r.n); } }catch(e){} }, 2500);
 
 function agregarPedidoCola(pedido){
   // Called from pedidos module when processing
