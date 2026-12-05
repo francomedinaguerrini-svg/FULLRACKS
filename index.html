@@ -1271,7 +1271,8 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
       <button class="dash-view-btn" onclick="setDashView('rodado',this)">⭕ Rodado</button>
       <button class="dash-view-btn" onclick="setDashView('proveedor',this)">🏭 Proveedor</button>
       <button class="dash-view-btn" onclick="setDashView('stock',this)">📦 Mayor Stock</button>
-      <button onclick="generarInforme()" style="margin-left:auto;padding:7px 12px;background:#1d1d1f;color:#fff;border:none;border-radius:20px;font-size:12px;font-weight:600;cursor:pointer;flex-shrink:0">📄 Informe PDF</button>
+      <button onclick="hojaEstadoDeposito()" style="margin-left:auto;padding:7px 12px;background:#1d1d1f;color:#fff;border:none;border-radius:20px;font-size:12px;font-weight:600;cursor:pointer;flex-shrink:0">🖨️ Estado del depósito</button>
+      <button onclick="generarInforme()" title="Informe anterior (diseños, rodados, proveedores)" style="padding:7px 10px;background:#fff;color:#6e6e73;border:1px solid #d2d2d7;border-radius:20px;font-size:11px;cursor:pointer;flex-shrink:0">Informe anterior</button>
     </div>
     <div id="dash-content">
       <div style="text-align:center;padding:40px;color:#86868b">Cargando...</div>
@@ -9919,6 +9920,90 @@ function exportarReposicion(){
 }
 
 
+
+// ═══ HOJA "ESTADO DEL DEPÓSITO": una carilla A4 con todo lo importante al momento de imprimir ═══
+// Solo datos (sin conclusiones). FP + Independencia, proveedores (camión 22.5 aparte), movimientos del mes,
+// diferencias a buscar, registro de errores y ocupación de la nave.
+function _fechaAR(t){ var m=String(t||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if(!m) return null; var y=+m[3]; if(y<100) y+=2000; return new Date(y,+m[2]-1,+m[1]); }
+function hojaEstadoDeposito(){
+  var nf=function(v){ return Math.round(+v||0).toLocaleString('es-AR'); }, E=function(t){ return errEsc(String(t==null?'':t)); };
+  var ahora=new Date(), MES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][ahora.getMonth()];
+  var iniMes=new Date(ahora.getFullYear(),ahora.getMonth(),1), hoy0=new Date(ahora.getFullYear(),ahora.getMonth(),ahora.getDate());
+  // 1) stocks
+  var I=indGet(), T=indTotales(), fp=0, pall=0, neg=0, negA=0, artsCon=0;
+  DATA.forEach(function(r){ var st=+r.stock||0; fp+=st; pall+=(+r.pall||0); if(st<0){ neg+=st; negA++; } if(st>0) artsCon++; });
+  // 1b) categorías PCR / TBR / OTR (las mismas del Dashboard) — FP + lo de Independencia de cada una
+  var CT={PCR:{fp:0,rot:0,arts:0,d:0,n:0},TBR:{fp:0,rot:0,arts:0,d:0,n:0},OTR:{fp:0,rot:0,arts:0,d:0,n:0}};
+  DATA.forEach(function(r){ var c=CT[getCategoria(r)]||CT.OTR; c.fp+=(+r.stock||0); c.rot+=(+r.rot||0); if((+r.stock||0)>0) c.arts++; });
+  if(I) Object.keys(I.arts).forEach(function(k){ var a=I.arts[k], d=DATA.find(function(x){ return String(x.art)===k; })||{prov:a.prov,med:a.med}, c=CT[getCategoria(d)]||CT.OTR; c.d+=(a.disc||0); c.n+=(a.dan||0); });
+  var catBox=function(k,col,desc){ var c=CT[k], pct=fp?Math.round(c.fp/fp*100):0;
+    return '<div class="k" style="border-color:'+col+';text-align:center"><div class="kl" style="color:'+col+';font-weight:700;font-size:11px">'+k+' <span style="font-weight:400;color:#777;text-transform:none">'+desc+'</span></div>'+
+      '<div class="kv" style="font-size:24px">'+nf(c.fp)+'</div><div class="ks">'+pct+'% del stock FP · '+nf(c.rot)+' rot/mes · '+nf(c.arts)+' arts</div>'+
+      (I&&(c.d||c.n)?'<div class="ks">+ Disc '+nf(c.d)+' · Dañado '+nf(c.n)+'</div>':'')+'</div>'; };
+  // 2) por proveedor: FP resto / FP camión 22.5 / Disc / Dañado
+  var P={}, tot={r:0,c:0,d:0,n:0}, gp=function(k){ k=k||'(sin proveedor)'; return P[k]||(P[k]={r:0,c:0,d:0,n:0}); };
+  DATA.forEach(function(r){ var st=+r.stock||0; if(!st) return; var o=gp(r.prov); if(rodadoDe(r.med)==='22.5'){ o.c+=st; tot.c+=st; } else { o.r+=st; tot.r+=st; } });
+  if(I) Object.keys(I.arts).forEach(function(k){ var a=I.arts[k], d=DATA.find(function(x){ return String(x.art)===k; }), o=gp((d&&d.prov)||a.prov);
+    o.d+=(a.disc||0); o.n+=(a.dan||0); tot.d+=(a.disc||0); tot.n+=(a.dan||0); });
+  var provs=Object.keys(P).filter(function(k){ var o=P[k]; return o.r||o.c||o.d||o.n; }).sort(function(a,b){ var A=P[a],B=P[b]; return (B.r+B.c+B.d+B.n)-(A.r+A.c+A.d+A.n); });
+  var MAXP=18, resto=provs.slice(MAXP), filasP=provs.slice(0,MAXP).map(function(k){ return [k,P[k]]; });
+  if(resto.length){ var o2={r:0,c:0,d:0,n:0}; resto.forEach(function(k){ ['r','c','d','n'].forEach(function(f){ o2[f]+=P[k][f]; }); }); filasP.push(['Otros ('+resto.length+')',o2]); }
+  var td=function(v,b){ return '<td class="n">'+(v?(b?'<b>'+nf(v)+'</b>':nf(v)):'<span class="g">—</span>')+'</td>'; };
+  // 3) movimientos del mes (tránsitos confirmados) y pendientes
+  var trs=[]; try{ trs=transitoGetAll(); }catch(e){}
+  var mv={sal:{n:0,u:0,hn:0,hu:0}, ing:{n:0,u:0,hn:0,hu:0}, pSal:0, pIng:0};
+  trs.forEach(function(t){ var esSal=t.flujo==='salida', k=esSal?'sal':'ing';
+    if(t.estado==='confirmado'){ var f=_fechaAR(t.fechaConfirmacion||t.fecha); if(!f||f<iniMes) return;
+      var u=(t.items||[]).reduce(function(a,it){ return a+(+(it.cantReal!=null?it.cantReal:it.cant)||0); },0);
+      mv[k].n++; mv[k].u+=u; if(f>=hoy0){ mv[k].hn++; mv[k].hu+=u; } }
+    else if(t.estado==='transito'){ if(esSal) mv.pSal++; else mv.pIng++; } });
+  // 4) diferencias a buscar
+  var D={enContra:[],aFavor:[]}; try{ D=difInformeDatos(); }catch(e){}
+  var fU=D.enContra.reduce(function(a,r){ return a+r.buscar; },0), sU=D.aFavor.reduce(function(a,r){ return a+r.buscar; },0);
+  // 5) registro de errores
+  var EL=[]; try{ EL=errGet(); }catch(e){}
+  var ePend=EL.filter(function(x){ return x.estado!=='Resuelto'; }), eMes=EL.filter(function(x){ return x.ts && new Date(x.ts)>=iniMes; });
+  var porPrep={}; eMes.forEach(function(x){ var p=(x.prep||'sin preparador').trim(); porPrep[p]=(porPrep[p]||0)+1; });
+  var prepTxt=Object.keys(porPrep).sort(function(a,b){ return porPrep[b]-porPrep[a]; }).map(function(p){ return E(p)+' <b>'+porPrep[p]+'</b>'; }).join(' · ')||'<span class="g">sin errores en el mes</span>';
+  // 6) nave
+  var R=null; try{ R=planoDatos(); }catch(e){}
+  var movInd=0; try{ movInd=indMovs().length; }catch(e){}
+  var box=function(lbl,v,sub,col){ return '<div class="k"><div class="kl">'+lbl+'</div><div class="kv"'+(col?' style="color:'+col+'"':'')+'>'+v+'</div>'+(sub?'<div class="ks">'+sub+'</div>':'')+'</div>'; };
+  var html='<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Estado del depósito '+ahora.toLocaleDateString('es-AR')+'</title><style>'+
+    '@page{size:A4;margin:9mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:10px;margin:0}'+
+    '.top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #111;padding-bottom:4px;margin-bottom:7px}h1{font-size:17px;margin:0}.s{font-size:9px;color:#555}'+
+    'h2{font-size:11px;margin:9px 0 4px;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid #bbb;padding-bottom:2px}'+
+    '.row{display:flex;gap:6px}.k{flex:1;border:1px solid #bbb;border-radius:5px;padding:5px 8px}.kl{font-size:8.5px;color:#555;text-transform:uppercase}.kv{font-size:19px;font-weight:800;line-height:1.15}.ks{font-size:8.5px;color:#555}'+
+    'table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:2px 5px;text-align:left}th{background:#eee;font-size:9px}.n{text-align:right;font-variant-numeric:tabular-nums}tr.t td{font-weight:bold;background:#f3f3f3}.g{color:#aaa}'+
+    '.cols{display:flex;gap:10px}.cols>div{flex:1;min-width:0}</style></head><body>'+
+    '<div class="top"><div><div class="s">HALPERN NEUMÁTICOS · DEPÓSITO MENDOZA</div><h1>Estado del depósito</h1></div><div class="s" style="text-align:right">'+ahora.toLocaleDateString('es-AR',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})+' · '+ahora.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})+(wmsUsuario()?'<br>Emitió: '+E(wmsUsuario()):'')+'</div></div>'+
+    '<h2>Stock FP por categoría</h2><div class="row">'+catBox('PCR','#0071e3','auto/camioneta')+catBox('TBR','#e08600','camión')+catBox('OTR','#2a9d4b','Speedway / gigantes')+'</div>'+
+    '<h2>Stock</h2><div class="row">'+
+      box('FP · depósito',nf(fp),nf(artsCon)+' arts con stock · '+nf(pall)+' pallets'+(negA?' · '+negA+' arts en negativo ('+nf(neg)+')':''))+
+      box('Independencia · discontinuo',I?nf(T.disc):'—',I?'al '+(I.fecha?mhF(I.fecha):'—'):'sin cargar','#8f7430')+
+      box('Independencia · dañado',I?nf(T.dan):'—',I?(I.fechaDan?'al '+mhF(I.fechaDan):'sin listado'):'sin cargar','#a95450')+
+      box('Total',nf(fp+T.disc+T.dan),'FP + Independencia')+'</div>'+
+    '<h2>Stock por proveedor</h2><table><tr><th>Proveedor</th><th class="n">FP auto / camioneta / otros</th><th class="n">FP camión R22.5</th><th class="n">Disc</th><th class="n">Dañado</th><th class="n">Total</th></tr>'+
+      filasP.map(function(x){ var o=x[1]; return '<tr><td>'+E(x[0])+'</td>'+td(o.r)+td(o.c)+td(o.d)+td(o.n)+td(o.r+o.c+o.d+o.n,1)+'</tr>'; }).join('')+
+      '<tr class="t"><td>Total</td>'+td(tot.r)+td(tot.c)+td(tot.d)+td(tot.n)+td(tot.r+tot.c+tot.d+tot.n)+'</tr></table>'+
+    '<div class="cols"><div>'+
+      '<h2>Movimientos de '+MES+' (al '+ahora.getDate()+')</h2><table><tr><th></th><th class="n">Camiones</th><th class="n">Unidades</th><th class="n">Hoy</th><th class="n">En tránsito</th></tr>'+
+        '<tr><td><b>Cargas</b> (salidas)</td><td class="n"><b>'+mv.sal.n+'</b></td><td class="n">'+nf(mv.sal.u)+'</td><td class="n">'+mv.sal.hn+' · '+nf(mv.sal.hu)+' un.</td><td class="n">'+mv.pSal+'</td></tr>'+
+        '<tr><td><b>Descargas</b> (ingresos)</td><td class="n"><b>'+mv.ing.n+'</b></td><td class="n">'+nf(mv.ing.u)+'</td><td class="n">'+mv.ing.hn+' · '+nf(mv.ing.hu)+' un.</td><td class="n">'+mv.pIng+'</td></tr></table>'+
+      '<h2>Registro de errores</h2><table><tr><td>Pendientes</td><td class="n"><b>'+ePend.length+'</b></td></tr><tr><td>Cargados en '+MES+'</td><td class="n"><b>'+eMes.length+'</b></td></tr><tr><td colspan="2">Por preparador ('+MES+'): '+prepTxt+'</td></tr></table>'+
+      (movInd?'<h2>FP ⇄ Independencia</h2><div>'+movInd+' movimiento(s) anotados para hacer remito en Guerrini.</div>':'')+
+    '</div><div>'+
+      '<h2>Diferencias a buscar</h2><table><tr><td>Faltantes</td><td class="n"><b>'+D.enContra.length+'</b> arts</td><td class="n" style="color:#a95450"><b>'+nf(fU)+'</b> un.</td></tr><tr><td>Sobrantes</td><td class="n"><b>'+D.aFavor.length+'</b> arts</td><td class="n" style="color:#3f7d55"><b>+'+nf(sU)+'</b> un.</td></tr></table>'+
+      (D.enContra.length?'<table style="margin-top:4px"><tr><th>Art.</th><th>Medida / diseño</th><th class="n">Dif.</th><th>Ubicación</th></tr>'+D.enContra.slice(0,8).map(function(r){ return '<tr><td>'+E(r.art)+'</td><td>'+E(r.med+' '+r.diseno)+'</td><td class="n"><b>'+r.buscar+'</b></td><td style="font-size:8.5px">'+E(String(r.ubic||'').slice(0,40))+'</td></tr>'; }).join('')+(D.enContra.length>8?'<tr><td colspan="4" class="g">+ '+(D.enContra.length-8)+' artículos más</td></tr>':'')+'</table>':'')+
+      (R?'<h2>Nave</h2><table><tr><td>En bloques</td><td class="n"><b>'+nf(R.enBloques)+'</b> un.</td><td class="n">'+(R.capM2?Math.round(R.occM2/R.capM2*100):0)+'% · '+nf(R.occM2)+' / '+nf(R.capM2)+' pos.</td></tr>'+
+        '<tr><td>En racks</td><td class="n"><b>'+nf(R.rack)+'</b> un.</td><td class="n">'+R.rackOcc+' / '+R.rackPos+' pos.</td></tr>'+
+        '<tr><td>A reubicar</td><td class="n"><b>'+nf(R.reubicar)+'</b> un.</td><td class="n">'+R.reubArts+' arts</td></tr>'+
+        '<tr><td>Sin ubicación</td><td class="n"><b>'+nf(R.sinUbic)+'</b> un.</td><td class="n">'+R.sinArts+' arts</td></tr></table>':'')+
+    '</div></div>'+
+    '<scr'+'ipt>setTimeout(function(){window.print()},500)<'+'/scr'+'ipt></body></html>';
+  if(typeof auditCtx==='function') auditCtx('Imprimió estado del depósito','');
+  _wmsPrint(html);
+}
 function generarInforme(){
   const fecha = new Date().toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric'});
   const sugNombre = document.getElementById('sug-activa-badge')?.textContent||'Chasis';
