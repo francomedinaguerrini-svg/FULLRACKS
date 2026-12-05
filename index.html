@@ -1087,11 +1087,13 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
 
 <!-- STOCK -->
 <div class="view active" id="view-stock">
-  <div class="metrics">
+  <div class="metrics" style="display:none">
     <div class="metric"><div class="metric-label">Bajo stock</div><div class="metric-value rojo" id="m-bajo">—</div></div>
     <div class="metric"><div class="metric-label">Pallets en FP</div><div class="metric-value" id="m-pall">—</div></div>
     <div class="metric" onclick="fichaConciliacion()" style="cursor:pointer" title="Comparar con la última ficha de pila"><div class="metric-label">Stock total FP <span style="font-size:10px;color:#0071e3">· comparar con ficha</span></div><div class="metric-value" id="m-stock">—</div></div>
   </div>
+  <!-- 3 stocks: FP / Independencia discontinuo / Independencia dañado -->
+  <div id="stk-dep" style="margin:10px 12px 0"></div>
   <!-- Discontinuos -->
   <div style="margin:10px 12px 0">
     <div onclick="toggleDisc()" style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:#fff3cd;border-radius:12px;cursor:pointer;border:1px solid #f5c842">
@@ -1105,8 +1107,7 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
       <div id="disc-lista"></div>
     </div>
   </div>
-  <!-- 3 stocks: FP / Independencia discontinuo / Independencia dañado -->
-  <div id="stk-dep" style="margin:10px 12px 0"></div>
+
   <input type="file" id="ind-input" accept=".xls,.xlsx" multiple style="display:none" onchange="indCargarArchivos(this.files)">
 
   <div class="filters">
@@ -4036,6 +4037,9 @@ function stkExtras(rows){
   };
 }
 // "FP · Indep. · Dañ." de un artículo (siempre los 3, sea cual sea el modo)
+function stkMovBtns(r,a){ var dep=stkDep(), b='font-size:12px;font-weight:700;padding:1px 7px;border:1px solid #d2d2d7;border-radius:6px;background:#fff;cursor:pointer;margin-right:3px';
+  return (dep==='fp'?'':'<button title="Restar 1 en '+IND_LBL[dep]+'" onclick="indAjustar('+a+',\''+dep+'\',-1)" style="'+b+'">−</button><button title="Sumar 1 en '+IND_LBL[dep]+'" onclick="indAjustar('+a+',\''+dep+'\',1)" style="'+b+'">+</button>')+
+    '<button title="Mover entre FP, Disc y Dañado" onclick="indMoverAbrir('+a+',\''+dep+'\')" style="'+b+';color:#8f7430">⇄</button>'; }
 function stkOtrasTd(r){ var k=String(r.art), o=_stkIx.i&&_stkIx.i[k], v={fp:stkFpDe(k), disc:o?(o.disc||0):0, dan:o?(o.dan||0):0}, col={fp:'#1d1d1f',disc:'#8f7430',dan:'#a95450'};
   return ['fp','disc','dan'].filter(function(x){ return x!==stkDep(); }).map(function(x){ return '<td style="padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums">'+(v[x]?'<span style="color:'+col[x]+';font-weight:600">'+v[x].toLocaleString('es-AR')+'</span>':'<span style="color:#d1d1d6">—</span>')+'</td>'; }).join(''); }
 function stk3Txt(r){ var o=_stkIx.i&&_stkIx.i[String(r.art)], fp=stkFpDe(r.art), di=o?(o.disc||0):0, dn=o?(o.dan||0):0;
@@ -4079,21 +4083,21 @@ function stkTablaHTML(rows,X){
   var h='<div style="background:#fff;border:1px solid #e5e5ea;border-radius:12px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">'+
     '<thead style="position:sticky;top:0;background:#f5f5f7;z-index:1"><tr style="color:#6e6e73;font-size:11px;text-transform:uppercase;letter-spacing:.03em">'+
     th('Art.','art')+th('Medida','med')+th('Diseño','diseno')+'<th style="padding:7px 8px;text-align:left">IC/IV</th>'+th('Marca','prov')+'<th style="padding:7px 8px;text-align:left">Ubicación</th>'+
-    th('Pall.','pall','right')+th({fp:'Stock FP',disc:'Disc.',dan:'Dañado',todo:'Total'}[stkDep()]||'Stock','stock','right')+(_stkIx.i?['fp','disc','dan'].filter(function(k){ return k!==stkDep(); }).map(function(k){ return '<th style="padding:7px 8px;text-align:right">'+{fp:'FP',disc:'Disc',dan:'Dañ.'}[k]+'</th>'; }).join('')+'<th style="padding:7px 8px;text-align:left">Acción</th>':'')+th('Rot./mes','rot','right')+th('Cobertura','_cob','right')+th('En pedidos','_ped','right')+th('Dif. ficha','_dif','right')+th('DOT','_dot')+th('Estado','cond')+'<th></th></tr></thead><tbody>';
+    th('Pall.','pall','right')+th({fp:'Stock FP',disc:'Disc.',dan:'Dañado',todo:'Total'}[stkDep()]||'Stock','stock','right')+(_stkIx.i?['fp','disc','dan'].filter(function(k){ return k!==stkDep(); }).map(function(k){ return '<th style="padding:7px 8px;text-align:right">'+{fp:'FP',disc:'Disc',dan:'Dañ.'}[k]+'</th>'; }).join('')+'':'')+th('Rot./mes','rot','right')+(stkDep()==='fp'?th('Cobertura','_cob','right')+th('En pedidos','_ped','right')+th('Dif. ficha','_dif','right')+th('DOT','_dot'):'')+th('Estado','cond')+'<th></th></tr></thead><tbody>';
   var lim=window._stkLim||150, _I3=!!_stkIx.i, _dFP=stkDep()==='fp';
   rows.slice(0,lim).forEach(function(r,i){ var x=X(r), ub=stkUbicTxt(r), a=JSON.stringify(String(r.art)).replace(/"/g,'&quot;');
     var dotTxt = x._dot==null ? '<span style="color:#c7c7cc">—</span>' : '<span style="color:'+(yr-x._dot>=5?'#a95450':yr-x._dot>=3?'#8f7430':'#1d1d1f')+'">'+x._dot+'</span>'+(x._dots.length>1?' <span style="color:#86868b">+'+(x._dots.length-1)+'</span>':'');
     h+='<tr style="border-top:1px solid #f0f0f0;'+(i%2?'background:#fafafa':'')+'">'+
-      '<td style="padding:6px 8px;color:#86868b">'+r.art+'</td><td style="padding:6px 8px;font-weight:700;white-space:nowrap">'+r.med+'</td><td style="padding:6px 8px;white-space:nowrap">'+(r.diseno||'')+(r.uso?' <span style="color:#86868b">'+r.uso+'</span>':'')+'</td>'+
+      '<td style="padding:6px 8px;color:#86868b">'+r.art+'</td><td style="padding:6px 8px;font-weight:700;white-space:nowrap">'+r.med+(_I3?' '+stkAccionHTML(stkAccion(r)):'')+'</td><td style="padding:6px 8px;white-space:nowrap">'+(r.diseno||'')+(r.uso?' <span style="color:#86868b">'+r.uso+'</span>':'')+'</td>'+
       '<td style="padding:6px 8px;color:#0071e3;font-weight:600">'+(RANGOS[String(r.art)]||'')+'</td><td style="padding:6px 8px;white-space:nowrap">'+(r.prov||'')+'</td>'+
       '<td style="padding:6px 8px;font-size:11.5px;max-width:240px">'+(ub.length?ub.slice(0,3).join(' · ')+(ub.length>3?' <span style="color:#86868b">+'+(ub.length-3)+'</span>':''):'<span style="color:#c7c7cc">sin ubicación</span>')+'</td>'+
-      '<td style="padding:6px 8px;text-align:right">'+nf(r.pall)+'</td><td style="padding:6px 8px;text-align:right;font-weight:700">'+nf(r.stock)+'</td>'+(_I3?stkOtrasTd(r)+'<td style="padding:6px 8px">'+stkAccionHTML(stkAccion(r))+'</td>':'')+'<td style="padding:6px 8px;text-align:right">'+nf(r.rot)+'</td>'+
-      (_dFP?'<td style="padding:6px 8px;text-align:right;white-space:nowrap;color:'+stkCobCol(x._cob)+';font-weight:600">'+stkCobTxt(x._cob)+'</td>':'<td style="padding:6px 8px;text-align:right;color:#c7c7cc">—</td>')+
+      '<td style="padding:6px 8px;text-align:right">'+nf(r.pall)+'</td><td style="padding:6px 8px;text-align:right;font-weight:700">'+nf(r.stock)+'</td>'+(_I3?stkOtrasTd(r):'')+'<td style="padding:6px 8px;text-align:right">'+nf(r.rot)+'</td>'+
+      (_dFP?'<td style="padding:6px 8px;text-align:right;white-space:nowrap;color:'+stkCobCol(x._cob)+';font-weight:600">'+stkCobTxt(x._cob)+'</td>'+
       '<td style="padding:6px 8px;text-align:right">'+(x._ped?nf(x._ped):'<span style="color:#c7c7cc">—</span>')+'</td>'+
       '<td style="padding:6px 8px;text-align:right;font-weight:600;color:'+(x._dif<0?'#a95450':x._dif>0?'#3f7d55':'#c7c7cc')+'">'+(x._dif?(x._dif>0?'+':'')+x._dif:'—')+'</td>'+
-      '<td style="padding:6px 8px;white-space:nowrap">'+dotTxt+'</td>'+
+      '<td style="padding:6px 8px;white-space:nowrap">'+dotTxt+'</td>':'')+
       '<td style="padding:6px 8px;white-space:nowrap"><span class="badge '+(r.cond==='bajo stock'?'bajo':'sobre')+'">'+(r.cond||'')+'</span></td>'+
-      '<td style="padding:6px 8px">'+(_dFP?'':'<!--')+'<button onclick="ajustarStockManual('+a+')" style="font-size:11px;font-weight:600;padding:2px 8px;border:1px solid #d2d2d7;border-radius:6px;background:#fff;color:#0071e3;cursor:pointer;white-space:nowrap">✎ Contar</button>'+(_dFP?'':'-->')+'</td></tr>';
+      '<td style="padding:6px 8px;white-space:nowrap">'+(_I3?stkMovBtns(r,a):'')+(_dFP?'':'<!--')+'<button onclick="ajustarStockManual('+a+')" style="font-size:11px;font-weight:600;padding:2px 8px;border:1px solid #d2d2d7;border-radius:6px;background:#fff;color:#0071e3;cursor:pointer;white-space:nowrap">✎ Contar</button>'+(_dFP?'':'-->')+'</td></tr>';
   });
   h+='</tbody></table></div>'+(rows.length>lim?'<div style="text-align:center;padding:12px"><button class="sort-btn" onclick="window._stkLim=(window._stkLim||150)+300;render()">Ver '+Math.min(300,rows.length-lim)+' más (de '+rows.length.toLocaleString('es-AR')+')</button></div>':'');
   return h;
@@ -4180,16 +4184,88 @@ function stkAccionHTML(a){ if(a==='sacar') return '<span title="Hay en Disc y el
 function stkEsCruce(r){ var o=_stkIx.i&&_stkIx.i[String(r.art)]; return !!(o && (o.disc||0)>0 && stkFpDe(r.art)>0); }
 function stkDepHTML(){
   var I=indGet(), dep=stkDep(), nf=function(v){ return Math.round(v||0).toLocaleString('es-AR'); };
-  var fpT=DATA.reduce(function(t,r){ return t+(+r.stock||0); },0), T=indTotales();
-  var tab=function(k,lbl,v,tit){ var on=dep===k; return '<button onclick="stkSetDep(\''+k+'\')" title="'+(tit||'')+'" style="padding:6px 14px;border:none;border-radius:8px;cursor:pointer;font-size:12.5px;background:'+(on?'#fff':'transparent')+';box-shadow:'+(on?'0 1px 3px rgba(0,0,0,.15)':'none')+';color:#1d1d1f;font-weight:'+(on?'700':'500')+'">'+lbl+' <span style="font-variant-numeric:tabular-nums;color:'+(on?'#1d1d1f':'#6e6e73')+'">'+v+'</span></button>'; };
-  var h='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+
-    '<div style="display:inline-flex;gap:2px;background:#ececf0;border-radius:10px;padding:3px">'+tab('fp','FP',nf(fpT),'Stock operativo (suc 1)')+
-      (I?tab('disc','Disc',nf(T.disc),'Independencia discontinuo · al '+(I.fecha?mhF(I.fecha):'—'))+tab('dan','Dañado',nf(T.dan),'Independencia dañado · '+(I.fechaDan?'al '+mhF(I.fechaDan):'sin listado de dañadas')):'')+'</div>';
-  if(I){ var nS=0, nE=0; DATA.forEach(function(r){ var a=stkAccion(r); if(a==='sacar') nS++; else if(a==='enviar') nE++; });
-    var chip=function(k,txt,n,col){ var on=window._stkAcc===k; return n?'<button onclick="window._stkAcc=window._stkAcc===\''+k+'\'?\'\':\''+k+'\';render()" style="font-size:11.5px;padding:4px 10px;border-radius:12px;cursor:pointer;border:1px solid '+col+';background:'+(on?col+';color:#fff':'#fff;color:'+col)+'">'+txt+' · '+n+'</button>':''; };
-    h+=chip('sacar','↩ Sacar de Disc',nS,'#3f7d55')+chip('enviar','→ Enviar a Disc',nE,'#8f7430'); }
-  h+='<button onclick="document.getElementById(\'ind-input\').click()" title="Inventario físico de la suc 24 (con o sin dañadas). También acepta el de FP (suc 1)." style="margin-left:auto;font-size:11.5px;padding:4px 10px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer;color:#3a3a3c">📥 '+(I?'Actualizar Independencia · al '+(I.fecha?mhF(I.fecha):'—'):'Cargar Independencia (suc 24)')+'</button></div>';
+  var fpT=0, pall=0, bajo=0; DATA.forEach(function(r){ fpT+=(+r.stock||0); pall+=(+r.pall||0); if(r.cond==='bajo stock') bajo++; });
+  var T=indTotales(), nS=0, nE=0; if(I) DATA.forEach(function(r){ var a=stkAccion(r); if(a==='sacar') nS++; else if(a==='enviar') nE++; });
+  var tile=function(k,ico,lbl,v,col,sub){ var on=dep===k;
+    return '<div onclick="stkSetDep(\''+k+'\')" style="flex:1;min-width:200px;cursor:pointer;background:#fff;border-radius:14px;padding:12px 16px;border:2px solid '+(on?col:'#e5e5ea')+';box-shadow:'+(on?'0 2px 10px rgba(0,0,0,.08)':'none')+'">'+
+      '<div style="font-size:12px;font-weight:600;color:'+col+'">'+ico+' '+lbl+'</div>'+
+      '<div style="font-size:32px;font-weight:800;line-height:1.15;color:#1d1d1f;font-variant-numeric:tabular-nums">'+v+'</div>'+
+      '<div style="font-size:11px;color:#86868b;margin-top:2px">'+sub+'</div></div>'; };
+  var h='<div style="display:flex;gap:10px;flex-wrap:wrap">'+
+    tile('fp','🏭','FP',nf(fpT),'#0071e3',nf(pall)+' pallets · <span style="color:#a95450">'+bajo+' bajo stock</span> · <a href="#" onclick="event.stopPropagation();fichaConciliacion();return false" style="color:#0071e3;text-decoration:none">comparar con ficha</a>');
+  if(I) h+=tile('disc','📦','Independencia · discontinuo',nf(T.disc),'#8f7430','al '+(I.fecha?mhF(I.fecha):'—')+(nS?' · <span style="color:#3f7d55">'+nS+' sacar</span>':'')+(nE?' · <span style="color:#8f7430">'+nE+' enviar</span>':''))+
+           tile('dan','🔧','Independencia · dañado',nf(T.dan),'#a95450',I.fechaDan?'al '+mhF(I.fechaDan):'sin listado de dañadas');
+  h+='</div><div style="display:flex;gap:8px;margin-top:6px;justify-content:flex-end;flex-wrap:wrap">'+
+    (indMovs().length?'<button onclick="indMovsVer()" style="font-size:11.5px;padding:4px 10px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer">🧾 Movimientos FP ⇄ Independencia · '+indMovs().length+'</button>':'')+
+    '<button onclick="document.getElementById(\'ind-input\').click()" title="Inventario físico de la suc 24 (con o sin dañadas). También acepta el de FP (suc 1)." style="font-size:11.5px;padding:4px 10px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer;color:#3a3a3c">📥 '+(I?'Actualizar Independencia':'Cargar Independencia (suc 24)')+'</button></div>';
   return h;
+}
+// ── Mover / sumar / restar entre FP, Disc y Dañado (queda anotado para hacer el remito en Guerrini) ──
+function indMovs(){ try{ var L=JSON.parse(localStorage.getItem('wms_ind_mov')||'[]'); return Array.isArray(L)?L:[]; }catch(e){ return []; } }
+function indMovReg(m){ var L=indMovs(); m.fecha=new Date().toLocaleString('es-AR'); m.user=wmsUsuario(); L.unshift(m); try{ localStorage.setItem('wms_ind_mov', JSON.stringify(L.slice(0,500))); }catch(e){} }
+var IND_LBL={fp:'FP',disc:'Disc',dan:'Dañado'};
+function _indVal(k,dep){ if(dep==='fp'){ var d=DATA.find(function(x){ return String(x.art)===k; }); return d?(+d.stock||0):0; } var I=indGet(), o=I&&I.arts[k]; return o?(o[dep]||0):0; }
+function _indSet(k,dep,delta){
+  if(dep==='fp'){ var d=DATA.find(function(x){ return String(x.art)===k; }); if(!d) return false; d.stock=(+d.stock||0)+delta; d.pall=Math.max(0,Math.floor(Math.max(0,d.stock)/(d.max_pos||32))); try{ recalcularCond(d); }catch(e){} saveDataStock(); return true; }
+  var I=indGet()||{arts:{}}, o=I.arts[k]; if(!o){ var d2=DATA.find(function(x){ return String(x.art)===k; })||{}; o=I.arts[k]={st:0,dan:0,disc:0,med:d2.med||'',dis:d2.diseno||'',prov:d2.prov||''}; }
+  o[dep]=(o[dep]||0)+delta; o.st=(o.disc||0)+(o.dan||0); I.ts=Date.now();
+  try{ localStorage.setItem('wms_stock_ind', JSON.stringify(I)); }catch(e){ showToast('❌ No se pudo guardar'); return false; } return true;
+}
+function indAjustar(art, dep, delta){
+  var k=String(art); if(!_indSet(k,dep,delta)) return;
+  indMovReg({art:k, tipo:'ajuste', de:dep, a:dep, cant:delta});
+  if(typeof auditCtx==='function') auditCtx('Ajustó '+IND_LBL[dep]+' '+(delta>0?'+':'')+delta, 'art '+k);
+  stkCacheReset(); render();
+}
+function indMoverAbrir(art, desde){
+  var k=String(art), prev=document.getElementById('ind-mov-modal'); if(prev) prev.remove();
+  var d=DATA.find(function(x){ return String(x.art)===k; }), o=(indGet()||{arts:{}}).arts[k]||{};
+  var med=(d&&d.med)||o.med||'', dis=(d&&d.diseno)||o.dis||'';
+  var opts=function(sel){ return ['fp','disc','dan'].map(function(x){ return '<option value="'+x+'"'+(x===sel?' selected':'')+'>'+IND_LBL[x]+' ('+_indVal(k,x)+')</option>'; }).join(''); };
+  var hacia=desde==='fp'?'disc':'fp';
+  var bg=document.createElement('div'); bg.id='ind-mov-modal';
+  bg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9000;display:flex;align-items:center;justify-content:center;padding:16px';
+  bg.onclick=function(e){ if(e.target===bg) bg.remove(); };
+  var sel='padding:8px;border:1px solid #d2d2d7;border-radius:8px;font-size:14px;background:#fff';
+  bg.innerHTML='<div style="background:#fff;border-radius:14px;padding:18px;width:100%;max-width:380px;font-size:13px">'+
+    '<div style="font-weight:800;font-size:16px">⇄ Mover '+k+'</div><div style="color:#6e6e73;margin-bottom:12px">'+errEsc(med+' — '+dis)+'</div>'+
+    '<div style="display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center">'+
+      '<span>De</span><select id="imv-de" style="'+sel+'">'+opts(desde)+'</select>'+
+      '<span>A</span><select id="imv-a" style="'+sel+'">'+opts(hacia)+'</select>'+
+      '<span>Cantidad</span><input id="imv-q" type="number" min="1" value="'+Math.max(1,_indVal(k,desde))+'" style="'+sel+'"></div>'+
+    '<div style="font-size:11px;color:#86868b;margin-top:10px">Queda anotado en 🧾 Movimientos para hacer el remito en Guerrini. Al cargar la próxima ficha / inventario, manda lo de Guerrini.</div>'+
+    '<div style="display:flex;gap:8px;margin-top:12px"><button id="imv-ok" style="flex:1;padding:10px;border:none;border-radius:10px;background:#1d1d1f;color:#fff;font-weight:700;cursor:pointer">Mover</button><button onclick="this.closest(\'#ind-mov-modal\').remove()" style="padding:10px 14px;border:none;border-radius:10px;background:#f2f2f7;cursor:pointer">Cancelar</button></div></div>';
+  document.body.appendChild(bg);
+  bg.querySelector('#imv-ok').onclick=function(){
+    var de=bg.querySelector('#imv-de').value, a=bg.querySelector('#imv-a').value, q=Math.round(+bg.querySelector('#imv-q').value||0);
+    if(de===a){ showToast('Elegí dos lugares distintos'); return; } if(q<=0){ showToast('Poné una cantidad'); return; }
+    if(q>_indVal(k,de) && !confirm('En '+IND_LBL[de]+' figuran '+_indVal(k,de)+' y querés mover '+q+'. ¿Seguir igual?')) return;
+    if(de==='fp' && !DATA.some(function(x){ return String(x.art)===k; })){ showToast('❌ El artículo no está en la base de FP'); return; }
+    if(a==='fp' && !DATA.some(function(x){ return String(x.art)===k; })){ showToast('❌ El artículo no está en la base de FP'); return; }
+    _indSet(k,de,-q); _indSet(k,a,q);
+    indMovReg({art:k, med:med, dis:dis, tipo:'mov', de:de, a:a, cant:q});
+    if(typeof auditCtx==='function') auditCtx('Movió '+q+' de '+IND_LBL[de]+' a '+IND_LBL[a], 'art '+k);
+    bg.remove(); showToast('⇄ '+q+' un. de '+IND_LBL[de]+' a '+IND_LBL[a]); stkCacheReset(); render();
+  };
+}
+function indMovsVer(){
+  var L=indMovs(), prev=document.getElementById('ind-mov-modal'); if(prev) prev.remove();
+  var bg=document.createElement('div'); bg.id='ind-mov-modal';
+  bg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:20px;overflow:auto';
+  bg.onclick=function(e){ if(e.target===bg) bg.remove(); };
+  bg.innerHTML='<div style="background:#fff;border-radius:14px;padding:16px;width:100%;max-width:720px;font-size:12.5px">'+
+    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="font-size:16px">🧾 Movimientos FP ⇄ Independencia</b>'+
+    '<button onclick="indMovsExcel()" style="margin-left:auto;padding:6px 12px;border:none;border-radius:8px;background:#3f7d55;color:#fff;font-weight:600;cursor:pointer">📥 Excel</button>'+
+    '<button onclick="if(confirm(\'¿Borrar la lista de movimientos? (no cambia el stock)\')){localStorage.setItem(\'wms_ind_mov\',\'[]\');this.closest(\'#ind-mov-modal\').remove();render()}" style="padding:6px 12px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer">Limpiar</button>'+
+    '<button onclick="this.closest(\'#ind-mov-modal\').remove()" style="padding:6px 12px;border:none;border-radius:8px;background:#f2f2f7;cursor:pointer">✕</button></div>'+
+    '<table style="width:100%;border-collapse:collapse"><tr style="background:#f5f5f7;text-align:left"><th style="padding:5px">Fecha</th><th>Art.</th><th>Medida / diseño</th><th>Movimiento</th><th style="text-align:right">Cant.</th><th>Usuario</th></tr>'+
+    L.map(function(m){ return '<tr style="border-top:1px solid #f0f0f0"><td style="padding:5px;white-space:nowrap">'+m.fecha+'</td><td><b>'+m.art+'</b></td><td>'+errEsc((m.med||'')+' '+(m.dis||''))+'</td><td>'+(m.tipo==='mov'?IND_LBL[m.de]+' → '+IND_LBL[m.a]:'Ajuste '+IND_LBL[m.de])+'</td><td style="text-align:right;font-weight:700">'+(m.tipo==='ajuste'&&m.cant>0?'+':'')+m.cant+'</td><td>'+errEsc(m.user||'')+'</td></tr>'; }).join('')+'</table></div>';
+  document.body.appendChild(bg);
+}
+function indMovsExcel(){
+  var aoa=[['FECHA','ARTÍCULO','MEDIDA','DISEÑO','DE','A','CANTIDAD','USUARIO']];
+  indMovs().forEach(function(m){ aoa.push([m.fecha, +m.art||m.art, m.med||'', m.dis||'', IND_LBL[m.de]||m.de, m.tipo==='mov'?(IND_LBL[m.a]||m.a):'(ajuste)', m.cant, m.user||'']); });
+  var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Movimientos'); XLSX.writeFile(wb,'Movimientos_FP_Independencia_'+new Date().toISOString().slice(0,10)+'.xlsx');
 }
 function render(){
   stkIxArmar();
