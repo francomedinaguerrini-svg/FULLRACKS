@@ -734,7 +734,8 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
 .frente-block.open .frente-grid{display:block}
 .nivel-row{display:flex;gap:3px;margin-bottom:3px;align-items:center}
 .nivel-label{font-size:10px;color:#86868b;width:20px;text-align:center;flex-shrink:0;font-weight:600}
-.nivel-label.conpct{width:38px;line-height:1.15}.nivel-label .npct{display:block;font-size:9.5px;font-weight:800}
+.nivel-label.conpct{width:38px;line-height:1.15}
+.mod-nums.conpct{padding-left:41px}.nivel-label .npct{display:block;font-size:9.5px;font-weight:800}
 .celdas{display:flex;gap:2px}
 .celda{width:30px;height:38px;border-radius:4px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:7px;font-weight:600;color:#fff;flex-shrink:0;transition:transform .1s;overflow:hidden;padding:2px;text-align:center;line-height:1.1;position:relative}
 .celda:active{transform:scale(.9)}
@@ -3014,7 +3015,7 @@ function renderDash(){
           </div>
           <div style="font-size:10px;color:#86868b">PCR: llantas 13-22 · TBR: 17.5/19.5/22.5+ · OTR: Speedway + llantas gigantes</div>
         </div>`;
-      })()}`;
+      })()}<div id="sal-cat-card">${salCatCardHTML()}</div>`;
 
   } else if(_dashView === 'diseno'){
     const map = {};
@@ -4382,7 +4383,7 @@ function renderMapa(){
         <span class="frente-arrow">▼</span>
       </div>
       <div class="frente-grid">
-        <div class="mod-nums">`;
+        <div class="mod-nums conpct">`;
     for(let m=1;m<=f.modulos;m++) html+=`<div class="mod-num">${m}</div>`;
     html+='</div>';
     [...f.niveles].sort((a,b)=>b-a).forEach(n=>{
@@ -4406,7 +4407,7 @@ function renderMapa(){
         const badge = motivoNC ? `<div style="position:absolute;top:2px;right:2px;font-size:10px" title="${motivoNC.motivo}">${motivoNC.severidad==='dura'?'🔴':'🟡'}</div>` : '';
         const faltaConfirmar = asig && asig.art && !asig.confirmadoAvance;
         const badgeNuevo = faltaConfirmar ? `<div style="position:absolute;top:2px;left:2px;font-size:9px;background:#0071e3;color:#fff;border-radius:3px;padding:0 2px" title="Sugerido por el motor — todavía no confirmado con Avance">🆕</div>` : '';
-        html+=`<div class="celda ${cls}" style="${borde?'border:'+borde+';position:relative':'position:relative'}" onclick="clickCelda('${posId}')" title="${posId}${posMultiArt(posId)?' (hasta '+POS_MULTI_MAX+' arts)':''}${_nComp?' · +'+_nComp+' art. más: '+asig.compartidos.map(c=>c.art+' ('+c.unidades+')').join(', '):''}${art?' · '+art.med+' '+art.diseno+(motivoNC?' · ⚠️ '+motivoNC.motivo:''):''}${faltaConfirmar?' · 🆕 sugerido, falta cargar avance':''}">
+        html+=`<div class="celda ${cls}" style="${borde?'border:'+borde+';position:relative':'position:relative'}" onclick="clickCelda('${posId}')" title="${posId}${posMultiArt(posId)?' (hasta '+POS_MULTI_MAX+' arts)':''}${_nComp?' · +'+_nComp+' art. más: '+asig.compartidos.map(c=>c.art+' ('+c.unidades+')').join(', '):''}${art?' · '+art.med+' '+art.diseno+' · '+unid+' un.'+(maxU?' ('+pct+'% del pallet)':'')+(motivoNC?' · ⚠️ '+motivoNC.motivo:''):''}${faltaConfirmar?' · 🆕 sugerido, falta cargar avance':''}">
           ${badge}
           ${badgeNuevo}
           ${label}
@@ -10034,6 +10035,67 @@ function exportarReposicion(){
 // Solo datos (sin conclusiones). FP + Independencia, proveedores (camión 22.5 aparte), movimientos del mes,
 // diferencias a buscar, registro de errores y ocupación de la nave.
 function _fechaAR(t){ var m=String(t||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if(!m) return null; var y=+m[3]; if(y<100) y+=2000; return new Date(y,+m[2]-1,+m[1]); }
+
+// ═══ SALIDAS POR CATEGORÍA (PCR / TBR / OTR) ═══════════════════════════════
+// Cada carga confirmada (tránsito de salida) se resume por día y categoría en 'wms_salidas_cat'.
+// Queda guardado aunque después se borren los tránsitos viejos.
+function salCatGet(){ try{ var o=JSON.parse(localStorage.getItem('wms_salidas_cat')||'null'); return o&&o.tr?o:{v:1,tr:{}}; }catch(e){ return {v:1,tr:{}}; } }
+function _diaISO(d){ var p=function(x){ return String(x).padStart(2,'0'); }; return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
+function salCatSync(){
+  var S=salCatGet(), idx={}, cambio=false; DATA.forEach(function(r){ idx[String(r.art)]=r; });
+  var trs=[]; try{ trs=transitoGetAll(); }catch(e){}
+  trs.forEach(function(t){ if(t.flujo!=='salida' || t.estado!=='confirmado') return;
+    var f=_fechaAR(t.fechaConfirmacion||t.fecha); if(!f) return;
+    var c={PCR:0,TBR:0,OTR:0};
+    (t.items||[]).forEach(function(it){ var u=+(it.cantReal!=null?it.cantReal:it.cant)||0; if(!u) return; var r=idx[String(it.art)]; var k=r?getCategoria(r):'OTR'; c[k]=(c[k]||0)+u; });
+    var n={d:_diaISO(f), c:c, dest:t.destino||''}, v=S.tr[t.id];
+    if(!v || JSON.stringify(v)!==JSON.stringify(n)){ S.tr[t.id]=n; cambio=true; } });
+  if(cambio){ try{ localStorage.setItem('wms_salidas_cat', JSON.stringify(S)); }catch(e){} }
+  return S;
+}
+// Totales entre dos días ISO (inclusive)
+function salCatTotales(desde, hasta){
+  var S=salCatSync(), t={PCR:0,TBR:0,OTR:0,cam:0,dias:{}};
+  Object.keys(S.tr).forEach(function(id){ var x=S.tr[id]; if(x.d<desde||x.d>hasta) return; t.cam++;
+    var dd=t.dias[x.d]||(t.dias[x.d]={PCR:0,TBR:0,OTR:0,cam:0}); dd.cam++;
+    ['PCR','TBR','OTR'].forEach(function(k){ t[k]+=x.c[k]||0; dd[k]+=x.c[k]||0; }); });
+  t.total=t.PCR+t.TBR+t.OTR; return t;
+}
+function salCatPeriodo(k){
+  var h=new Date(), d0=new Date(h.getFullYear(),h.getMonth(),h.getDate()), lun=new Date(d0); lun.setDate(d0.getDate()-((d0.getDay()+6)%7));
+  if(k==='semAnt'){ var a=new Date(lun); a.setDate(lun.getDate()-7); var b=new Date(lun); b.setDate(lun.getDate()-1); return [_diaISO(a),_diaISO(b),'Semana pasada']; }
+  if(k==='mes') return [_diaISO(new Date(h.getFullYear(),h.getMonth(),1)),_diaISO(d0),'Este mes'];
+  if(k==='mesAnt') return [_diaISO(new Date(h.getFullYear(),h.getMonth()-1,1)),_diaISO(new Date(h.getFullYear(),h.getMonth(),0)),'Mes pasado'];
+  if(k==='rango' && window._salRango) return [window._salRango[0],window._salRango[1],'Rango'];
+  return [_diaISO(lun),_diaISO(d0),'Esta semana'];
+}
+function salCatSetPer(k){ window._salPer=k; var el=document.getElementById('sal-cat-card'); if(el) el.innerHTML=salCatCardHTML(); }
+function salCatCardHTML(){
+  var k=window._salPer||'sem', P=salCatPeriodo(k), T=salCatTotales(P[0],P[1]), nf=function(v){ return Math.round(v||0).toLocaleString('es-AR'); };
+  var col={PCR:'#0071e3',TBR:'#ff9500',OTR:'#34c759'}, f=function(iso){ return iso.slice(8)+'/'+iso.slice(5,7); };
+  var btn=function(x,l){ var on=k===x; return '<button onclick="salCatSetPer(\''+x+'\')" style="font-size:11.5px;padding:4px 10px;border-radius:12px;cursor:pointer;border:1px solid '+(on?'#1d1d1f':'#d2d2d7')+';background:'+(on?'#1d1d1f;color:#fff':'#fff')+'">'+l+'</button>'; };
+  var dias=Object.keys(T.dias).sort();
+  return '<div class="chart-card"><div class="chart-title" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">📤 Salidas por categoría <span style="font-weight:400;color:#86868b;font-size:12px">· '+P[2]+' '+f(P[0])+' al '+f(P[1])+'</span>'+
+    '<button onclick="salCatExcel()" style="margin-left:auto;font-size:11.5px;padding:4px 10px;border:none;border-radius:8px;background:#3f7d55;color:#fff;cursor:pointer">📥 Excel</button></div>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">'+btn('sem','Esta semana')+btn('semAnt','Semana pasada')+btn('mes','Este mes')+btn('mesAnt','Mes pasado')+
+      '<span style="font-size:11.5px;color:#86868b;display:flex;gap:4px;align-items:center">· <input type="date" id="sal-d1" value="'+(window._salRango?window._salRango[0]:P[0])+'" style="font-size:11px;padding:2px 4px;border:1px solid #d2d2d7;border-radius:6px"> a <input type="date" id="sal-d2" value="'+(window._salRango?window._salRango[1]:P[1])+'" style="font-size:11px;padding:2px 4px;border:1px solid #d2d2d7;border-radius:6px"><button onclick="window._salRango=[document.getElementById(\'sal-d1\').value,document.getElementById(\'sal-d2\').value];salCatSetPer(\'rango\')" style="font-size:11px;padding:3px 8px;border:1px solid #d2d2d7;border-radius:6px;background:#fff;cursor:pointer">Ver</button></span></div>'+
+    '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px">'+
+      '<div style="background:#f5f5f7;border-radius:10px;padding:10px;text-align:center"><div style="font-size:12px;font-weight:700">TOTAL</div><div style="font-size:22px;font-weight:800">'+nf(T.total)+'</div><div style="font-size:10px;color:#86868b">'+T.cam+' cargas</div></div>'+
+      ['PCR','TBR','OTR'].map(function(c){ return '<div style="background:'+col[c]+'15;border:1px solid '+col[c]+'40;border-radius:10px;padding:10px;text-align:center"><div style="font-size:12px;font-weight:700;color:'+col[c]+'">'+c+'</div><div style="font-size:22px;font-weight:800">'+nf(T[c])+'</div><div style="font-size:10px;color:#86868b">'+(T.total?Math.round(T[c]/T.total*100):0)+'% de lo que salió</div></div>'; }).join('')+'</div>'+
+    (dias.length?'<table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:#86868b;text-align:right"><th style="text-align:left;padding:4px">Día</th><th>Cargas</th><th>PCR</th><th>TBR</th><th>OTR</th><th>Total</th></tr>'+
+      dias.map(function(d){ var x=T.dias[d]; return '<tr style="border-top:1px solid #f0f0f0;text-align:right"><td style="text-align:left;padding:4px">'+new Date(d+'T12:00').toLocaleDateString('es-AR',{weekday:'short',day:'2-digit',month:'2-digit'})+'</td><td>'+x.cam+'</td><td>'+nf(x.PCR)+'</td><td>'+nf(x.TBR)+'</td><td>'+nf(x.OTR)+'</td><td><b>'+nf(x.PCR+x.TBR+x.OTR)+'</b></td></tr>'; }).join('')+'</table>'
+      :'<div style="color:#86868b;font-size:12px">Sin cargas confirmadas en este período.</div>')+
+    '<div style="font-size:10px;color:#86868b;margin-top:6px">Sale de las cargas confirmadas en Tránsito (cantidad real cargada). Misma clasificación PCR / TBR / OTR que el stock.</div></div>';
+}
+function salCatExcel(){
+  var P=salCatPeriodo(window._salPer||'sem'), S=salCatSync(), aoa=[['FECHA','DESTINO','PCR','TBR','OTR','TOTAL']];
+  Object.keys(S.tr).map(function(id){ return S.tr[id]; }).filter(function(x){ return x.d>=P[0]&&x.d<=P[1]; }).sort(function(a,b){ return a.d<b.d?-1:1; })
+    .forEach(function(x){ aoa.push([x.d.split('-').reverse().join('/'), x.dest, x.c.PCR||0, x.c.TBR||0, x.c.OTR||0, (x.c.PCR||0)+(x.c.TBR||0)+(x.c.OTR||0)]); });
+  var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Salidas'); XLSX.writeFile(wb,'Salidas_por_categoria_'+P[0]+'_al_'+P[1]+'.xlsx');
+}
+// Se guarda al abrir el WMS y después de cada despacho confirmado
+setTimeout(function(){ try{ salCatSync(); }catch(e){} }, 3000);
+(function(){ var o=window.cydEjecutarDespacho; if(typeof o!=='function') return; window.cydEjecutarDespacho=function(){ var r=o.apply(this,arguments); try{ setTimeout(salCatSync,300); }catch(e){} return r; }; })();
 function hojaEstadoDeposito(){
   var nf=function(v){ return Math.round(+v||0).toLocaleString('es-AR'); }, E=function(t){ return errEsc(String(t==null?'':t)); };
   var ahora=new Date(), MES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][ahora.getMonth()];
@@ -10112,6 +10174,7 @@ function hojaEstadoDeposito(){
     '<div class="cols"><div>'+
       '<h2>Movimientos de '+MES+' (al '+ahora.getDate()+')</h2><table><tr><th></th><th class="n">Camiones</th><th class="n">Unidades</th><th class="n">Hoy</th><th class="n">En tránsito</th></tr>'+
         '<tr><td><b>Cargas</b> (salidas)</td><td class="n"><b>'+mv.sal.n+'</b></td><td class="n">'+nf(mv.sal.u)+'</td><td class="n">'+mv.sal.hn+' · '+nf(mv.sal.hu)+' un.</td><td class="n">'+mv.pSal+'</td></tr>'+
+        (function(){ var SC=salCatTotales(_diaISO(iniMes),_diaISO(ahora)); return SC.total?'<tr><td colspan="5" style="font-size:9px">Salió en el mes: <b>PCR '+nf(SC.PCR)+'</b> · <b>TBR '+nf(SC.TBR)+'</b> · <b>OTR '+nf(SC.OTR)+'</b></td></tr>':''; })()+
         '<tr><td><b>Descargas</b> (ingresos)</td><td class="n"><b>'+mv.ing.n+'</b></td><td class="n">'+nf(mv.ing.u)+'</td><td class="n">'+mv.ing.hn+' · '+nf(mv.ing.hu)+' un.</td><td class="n">'+mv.pIng+'</td></tr></table>'+
       '<h2>Registro de errores</h2><table><tr><td>Pendientes</td><td class="n"><b>'+ePend.length+'</b></td></tr><tr><td>Cargados en '+MES+'</td><td class="n"><b>'+eMes.length+'</b></td></tr><tr><td colspan="2">Por preparador ('+MES+'): '+prepTxt+'</td></tr></table>'+
       (movInd?'<h2>FP ⇄ Independencia</h2><div>'+movInd+' movimiento(s) anotados para hacer remito en Guerrini.</div>':'')+
