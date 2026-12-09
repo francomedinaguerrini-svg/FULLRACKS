@@ -889,12 +889,14 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
     <div class="tab-row2-item" id="row2tab-hys" onclick="switchTab('hys',this)">🦺 Higiene y Seguridad</div>
     <div class="tab-row2-item" id="row2tab-viaticos" onclick="switchTab('viaticos',this)">🧾 Viáticos</div>
     <div class="tab-row2-item" id="row2tab-chasis" onclick="switchTab('chasis',this)">🚛 Chasis</div>
+    <div class="tab-row2-item" id="row2tab-tareas" onclick="tarAbrir()">✅ Tareas del día</div>
 
     <div class="tab-row2-group">⚙️ Sistema</div>
     <div class="tab-row2-item" id="row2tab-base" onclick="wmsBaseModal()">💾 Archivo base</div>
     <div class="tab-row2-item" id="row2tab-registro" onclick="wmsVerRegistro()">📜 Registro de cambios</div>
     <div class="tab-row2-item" id="row2tab-memoria" onclick="wmsVerMemoria()">💾 Memoria usada</div>
     <div class="tab-row2-item" id="row2tab-pensa" onclick="switchTab('pensa',this)">🧠 Pensamiento</div>
+    <div class="tab-row2-item" id="row2tab-manual" onclick="wmsManual()">📖 Manual de uso</div>
   </div>
 </div>
 
@@ -1054,7 +1056,17 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
       <div class="home-btn-sub">Viajes y rendición</div>
     </button>
   </div>
-  <div class="home-grid" style="grid-template-columns:1fr;margin-top:8px">
+  <div class="home-grid" style="grid-template-columns:1fr 1fr 1fr;margin-top:8px">
+    <button class="home-btn accent-gray" onclick="tarAbrir()">
+      <div class="home-btn-icon">✅</div>
+      <div class="home-btn-label">Tareas del día</div>
+      <div class="home-btn-sub">Extraordinarias</div>
+    </button>
+    <button class="home-btn accent-gray" onclick="wmsManual()">
+      <div class="home-btn-icon">📖</div>
+      <div class="home-btn-label">Manual de uso</div>
+      <div class="home-btn-sub">Cómo se usa todo</div>
+    </button>
     <button class="home-btn accent-gray" onclick="toggleUpdate()">
       <div class="home-btn-icon">⬆️</div>
       <div class="home-btn-label">Actualizar</div>
@@ -10096,6 +10108,302 @@ function salCatExcel(){
 // Se guarda al abrir el WMS y después de cada despacho confirmado
 setTimeout(function(){ try{ salCatSync(); }catch(e){} }, 3000);
 (function(){ var o=window.cydEjecutarDespacho; if(typeof o!=='function') return; window.cydEjecutarDespacho=function(){ var r=o.apply(this,arguments); try{ setTimeout(salCatSync,300); }catch(e){} return r; }; })();
+
+// ═══ 📖 MANUAL DE USO (dentro del WMS) ═══════════════════════════════════════
+// Secciones: {id, ico, t (título), tab (pestaña para "Ir al módulo"), html}
+var WMS_MANUAL = [
+ {id:'inicio', ico:'🚀', t:'Primeros pasos (desde cero)', html:
+  '<p>El WMS es una página web: se abre en <b>Chrome</b> (PC o celular) en <code>francomedinaguerrini-svg.github.io/FULLRACKS/index.html</code>. No hay que instalar nada; en el celular se puede "Agregar a la pantalla de inicio".</p>'+
+  '<ol><li><b>Cargar el Archivo base.</b> Los datos de Halpern no están en la página (es pública). La primera vez en cada PC: <i>▾ Más → ⚙️ Sistema → 💾 Archivo base</i> y elegís el archivo base. <b>Sin la base, el WMS no guarda nada.</b></li>'+
+  '<li><b>Decir quién sos.</b> Tocá el chip <b>👤</b> arriba a la derecha y poné tu nombre. Queda anotado en cada cambio (Registro de cambios) y en los movimientos.</li>'+
+  '<li><b>Actualizar el stock.</b> Subí la ficha de pila del día (ver <a href="#" data-man="ficha">Ficha de pila</a>).</li>'+
+  '<li><b>Listo para trabajar:</b> pedidos, cargas, descargas, racks, nave.</li></ol>'+
+  '<div class="man-ojo">⚠️ Los datos se guardan en el navegador de cada PC (con el servidor local instalado, se comparten entre PCs). <b>Nunca usar "Borrar datos del sitio"</b>: borra todo. Si la página no se actualiza, ver <a href="#" data-man="problemas">Problemas frecuentes</a>.</div>'},
+
+ {id:'navegar', ico:'🧭', t:'Cómo moverse por el sistema', html:
+  '<ul><li><b>Pestañas de arriba</b> (lo de todos los días): 📦 Stock · 📋 Pedidos · 🗺️ Mapa Racks · 🚚 Carga/Desc. · ⚡ Productividad · 📷 Escanear.</li>'+
+  '<li><b>▾ Más</b> (arriba a la derecha): abre el resto, agrupado en <b>📦 Mover</b> (Reposición), <b>📍 Ubicar</b> (Nave, Rotación), <b>🔍 Controlar</b> (Inventario, Diferencias, DOTs, Registro de errores, Dashboard, Termómetro), <b>👥 Gente y equipo</b> (Grupos, Checklist, Higiene y Seguridad, Viáticos, Chasis) y <b>⚙️ Sistema</b> (Archivo base, Registro de cambios, Memoria usada, Pensamiento, este Manual).</li>'+
+  '<li><b>Barra de abajo</b> (sobre todo en el celular): Operaciones · Racks · Control · RRHH · Info. Cada botón abre su menú.</li>'+
+  '<li><b>← arriba a la izquierda</b>: vuelve a la pantalla de inicio, con una tarjeta por módulo.</li>'+
+  '<li>En casi todos los módulos: los <b>chips</b> (botones redondeados) filtran, las <b>flechas ▼</b> despliegan, y <b>📥 Excel / 🖨️</b> exportan o imprimen (al imprimir se puede elegir "Guardar como PDF").</li></ul>'},
+
+ {id:'rutina', ico:'📆', t:'Orden de trabajo del día', html:
+  '<ol><li><b>Ficha de pila</b> de Guerrini → ⬆️ Actualizar (inicio) → actualiza el stock FP.</li>'+
+  '<li><b>Pedidos</b>: pegar, procesar, imprimir picking, mandar a tránsito.</li>'+
+  '<li><b>Tránsito</b>: despachar las salidas y recibir los ingresos (eligiendo dónde se guarda).</li>'+
+  '<li><b>Diferencias</b>: salir a buscar lo que quedó pendiente (Control 1 / Control 2).</li>'+
+  '<li><b>Mapa Racks → 🧾 Registro de cambios</b>: el operario verifica lo que se cambió en el día.</li>'+
+  '<li><b>Respaldo</b>: <i>Archivo base → 📦 Exportar TODO</i> al cerrar.</li></ol>'},
+
+ {id:'stock', ico:'📦', t:'Stock', tab:'stock', html:
+  '<p>Muestra el stock por artículo. Arriba hay <b>3 tarjetas</b>: <b>🏭 FP</b> (stock operativo, suc 1), <b>📦 Independencia · discontinuo</b> y <b>🔧 Independencia · dañado</b> (suc 24). Tocás una y la lista pasa a ese stock.</p>'+
+  '<ul><li><b>Buscar</b> por código, medida o diseño (o con el 🎤). Filtros: proveedor, condición, nivel, diseño, rodado. Orden: rotación, stock, cobertura, pallets, artículo…</li>'+
+  '<li><b>Tabla / Tarjetas</b>: dos formas de ver lo mismo. Columnas extra: las otras dos cantidades (FP · Disc · Dañ.).</li>'+
+  '<li><b>✎ Contar</b> (solo en FP): corrige el stock de un artículo con lo contado.</li>'+
+  '<li><b>Avisos</b> al lado de la medida: <span style="color:#3f7d55">↩ Sacar de Disc</span> (hay en Independencia y rota en FP) y <span style="color:#8f7430">→ Enviar a Disc</span> (tiene en FP, no rota y ya hay en Disc).</li>'+
+  '<li><b>⇄ Mover</b> entre FP, Disc y Dañado; en Disc/Dañado también <b>−</b> y <b>+</b>. Cada movimiento queda en <b>🧾 Movimientos FP ⇄ Independencia</b> (con 📥 Excel) para hacer el remito en Guerrini. Al cargar la próxima ficha o inventario, mandan los números de Guerrini.</li>'+
+  '<li><b>📥 Actualizar Independencia</b>: subís el "Inventario físico" de la suc 24 y/o el de "Dañadas" (los dos juntos se puede).</li>'+
+  '<li><b>comparar con ficha</b>: muestra las diferencias del stock del WMS contra la última ficha de pila.</li></ul>'},
+
+ {id:'ficha', ico:'🗂️', t:'Actualizar el stock FP (ficha de pila)', html:
+  '<ol><li>En Guerrini sacá el <b>Inventario físico de la suc 1</b> (ficha de pila) a Excel.</li>'+
+  '<li>En el WMS: pantalla de inicio (←) → <b>⬆️ Actualizar</b> → <b>⚡ Actualizar stock desde Excel (InventarioFisico)</b> y elegís el archivo. También se puede pegar el texto del InventarioFisico, o <b>🖥️ Traer la ficha de pila del servidor</b> si está instalado.</li>'+
+  '<li>El stock FP queda igual al de Guerrini. Las <b>diferencias pendientes no se borran</b> al actualizar.</li></ol>'+
+  '<p>El mismo archivo también se puede subir desde <b>Stock → 📥 Actualizar Independencia</b> (lo reconoce como suc 1). En <i>🚚 Carga/Desc. → 🗂️ Ficha de pila</i> se consultan los movimientos de un artículo entre fechas (ingresos, salidas, pedidos, diferencias).</p>'},
+
+ {id:'pedidos', ico:'📋', t:'Pedidos (preparación)', tab:'pedidos', html:
+  '<ol><li>Copiá el pedido del sistema y pegalo en <b>"Pegá el pedido acá"</b> → <b>🔍 Procesar pedido</b>.</li>'+
+  '<li>El WMS dice de dónde sale cada artículo: <b>rack</b> (posición exacta, si está repartido en varias, todas), <b>bloque</b> o sin ubicación.</li>'+
+  '<li>Si el pedido pide <b>más que el stock</b>, avisa "⚠️ revisar pedido" (no bloquea).</li>'+
+  '<li>Imprimí la <b>planilla de picking</b> (tiene la columna <b>Control oficina</b> para las diferencias) y mandá el pedido a <b>🟡 Tránsito</b>.</li></ol>'+
+  '<p>La planilla también avisa cuando en un bloque va a quedar menos de medio pallet y cuando el saldo califica para rack (solo sugerencias, no asigna nada).</p>'},
+
+ {id:'cyd', ico:'🚚', t:'Carga / Descarga y Tránsito', tab:'cydesc', html:
+  '<ul><li><b>📦 Carga</b>: pegás el texto del Drive (formato Halpern, desde proveedor) → Procesar → <b>Enviar a tránsito</b>.</li>'+
+  '<li><b>🚚 Descarga</b>: pegás el texto formato ZF Guerrini → Procesar → hoja de descarga → tránsito.</li>'+
+  '<li><b>🟡 Tránsito</b>: todo lo pendiente de confirmar. En una <b>salida</b>: Picking, Despacho, Armar salida y <b>Despachar</b> (se carga lo real; la diferencia contra lo pedido va a Diferencias). En un <b>ingreso</b>: <b>Recibir</b>, eligiendo por artículo pallet o rack, bloque y posición (sugiere lugares libres) y el paletizado "Xp x Y" sobre lo que entra.</li>'+
+  '<li><b>📋 Historial</b>: lo confirmado, filtrable por artículo y fechas.</li></ul>'+
+  '<div class="man-ojo">Confirmar cargas, descargas o pedidos <b>no toca el Mapa Racks</b>: el rack se carga a mano (tarjeta de la posición o 📤 Avance). Cada despacho confirmado suma a <b>Salidas por categoría</b> (PCR/TBR/OTR) en el Dashboard.</div>'},
+
+ {id:'mapa', ico:'🗺️', t:'Mapa Racks', tab:'mapa', html:
+  '<ul><li>Arriba: <b>ocupación general</b> y por nivel. Cada frente (4 Sur, 4 Norte…) muestra su %, y a la izquierda de cada nivel su % (verde · naranja · rojo).</li>'+
+  '<li><b>Filtro N1–N4</b> para ver un nivel; <b>📥 Exportar nivel</b>; <b>↕️ Expandir todo</b>; buscador para encontrar un artículo en el mapa.</li>'+
+  '<li><b>Tocar una posición ocupada</b>: escribís la cantidad (muestra el % del pallet), podés <b>🔄 cambiar por otro artículo</b>, y elegís <b>✏️ Modificar · 🗑️ Vaciar · Cancelar</b>. Posición vacía: buscás el artículo y lo asignás.</li>'+
+  '<li>Pasillo 6 nivel 1 (6S-N1 / 6N-N1): hasta 3 artículos por posición (reemplazan a las punteras).</li>'+
+  '<li><b>📤 Avance</b>: exportás el mapa, el operario completa las unidades reales y lo volvés a subir (pisa las cantidades; se puede repetir).</li>'+
+  '<li><b>📉 Aplicar Rotación Baja</b> rehace todo desde cero (solo para arrancar, nunca en el día). <b>🔄 Reevaluar</b> es el seguro: libera lo que ya no califica (pide confirmación) y llena huecos.</li>'+
+  '<li>Colores: lleno / medio / casi vacío / vacía; borde 🔴 ya no califica, 🟡 menos de medio pallet; 🆕 sugerido sin confirmar.</li>'+
+  '<li><b>🧾 Registro de cambios</b>: cada cambio a mano del día (antes → después, quién y a qué hora). El operario va, controla y <b>lo tilda</b>. <b>🖨️ Hoja para el operario</b> para hacerlo en papel.</li>'+
+  '<li><b>🩺 Detectar posiciones fantasma</b>: encuentra posiciones con datos inconsistentes.</li></ul>'},
+
+ {id:'nave', ico:'🏭', t:'Nave (plano de bloques)', tab:'nave', html:
+  '<ul><li>Plano de los bloques con su capacidad por lado (Sur / Norte) y la ocupación.</li>'+
+  '<li><b>🏷️ Diseños por bloque</b>: en cada medio bloque buscás y agregás los diseños que van ahí (y <b>RACKS</b> si hay racks). Salen en la hoja impresa.</li>'+
+  '<li><b>🖨️ Hoja de la nave</b>: plano general + control por bloque + <b>Control diario de novedades</b> (fecha, bloque, diseño, de → a, responsable) para anotar movimientos y reubicaciones. También hay hoja por bloque y por medio bloque.</li>'+
+  '<li>Buscador: por código, medida, diseño o proveedor; marca en el plano dónde está.</li></ul>'},
+
+ {id:'repo', ico:'🔄', t:'Reposición', tab:'repo', html:
+  '<p>Lista del día con lo más urgente para reponer (top 15 por prioridad). Confirmás ítem por ítem cuando se repuso; queda en <b>🕒 Historial</b> y se puede <b>📥 Exportar</b>.</p>'},
+
+ {id:'rot', ico:'🔥', t:'Rotación', tab:'rot', html:
+  '<ol><li><b>📂 Subir archivos de ventas</b>: Remitos a clientes (col A artículo, col N cantidad) y Remitos internos / sucursales (col A, col I).</li>'+
+  '<li><b>🔥 Calcular Rotación Real</b>: rotación de 6 y 12 meses, quién acelera y quién frena.</li>'+
+  '<li><b>✅ Aplicar al WMS</b>: esa rotación pasa a usarse en Stock, Rack y Pedidos.</li></ol>'},
+
+ {id:'pall', ico:'📐', t:'Palletizado', tab:'pall', html:
+  '<p>Cuántas cubiertas entran por pallet en rack y en piso, por medida (altura, pisada, diámetro). Se puede ajustar a mano (filtro <b>✏️ Ajustados</b>) y <b>📥 Exportar</b>. Estos números son los que usa el rack y el paletizado de los ingresos.</p>'},
+
+ {id:'dif', ico:'📊', t:'Diferencias', tab:'dif', html:
+  '<ul><li>Cada despacho, ingreso o conteo que no coincide queda acá: <b>faltantes</b> y <b>sobrantes</b>, contra lo pedido/esperado.</li>'+
+  '<li>Filtros: pendientes (a buscar), resueltas, solo faltantes / sobrantes, origen (despachos, ingresos, conteos), por movimiento o por artículo.</li>'+
+  '<li>Para cada una: <b>Control 1, Control 2 y Acción</b> mientras se busca físicamente. Siguen pendientes aunque se actualice la ficha.</li>'+
+  '<li><b>📈 Preparación vs pedidas</b>: % de diferencia histórico. <b>🖨️ Informe</b> y <b>📥 Excel</b>.</li></ul>'},
+
+ {id:'inv', ico:'🔢', t:'Inventario (conteo por diseño)', tab:'inv', html:
+  '<p>Se cuenta un diseño a la vez, empezando por los más críticos (🤖 Sugerido, ⚠️ Bajo stock, 🔥 Mayor rotación, ⏳ Sin contar). Al confirmar, las diferencias pasan a <a href="#" data-man="dif">Diferencias</a>. <b>🗑️ Resetear</b> arranca una ronda nueva.</p>'},
+
+ {id:'dot', ico:'📅', t:'DOTs, ingresos y quiebres', tab:'dot', html:
+  '<ul><li>Lista por artículo con <b>los últimos 2 ingresos</b> (fecha · cantidad · sucursal; la 10 sale como <b>tras 10</b>) y el aviso <b>⚠️ queda de…</b> cuando el stock de hoy debería incluir gomas de un ingreso anterior.</li>'+
+  '<li>Tocás ▼ para cargar los DOT relevados y ver el detalle. Estados: 🔴 vencidos, 🟠 alerta, 🟡 atención, 🟢 OK, ⬜ sin DOT.</li>'+
+  '<li><b>📋 Planilla relevamiento</b> para el operario; <b>⚠️ Alertas</b>; <b>Relevado no coincide</b>.</li>'+
+  '<li><b>📦 Ingresos y quiebres</b> → <b>📥 Cargar listados</b>: cada trimestre, solo el período nuevo, los listados de remitos (ingresos desde la 4, la 10, la 23…, salidas a sucursales y remitos a clientes). Calcula último ingreso, quiebres y qué fecha debería tener lo que queda. Artículos que solo entraron de la 10: <b>traspaso · gomas viejas</b>.</li>'+
+  '<li><b>📄 Exportar por año</b>: elegís años del último ingreso (o "2024 o antes", sin ingresos, solo traspaso) y bajás <b>Excel</b> o <b>PDF</b>.</li></ul>'},
+
+ {id:'errores', ico:'❗', t:'Registro de errores', tab:'errores', html:
+  '<p>Se anotan los errores de preparación (preparador, artículo, cantidad, detalle). Quedan <b>pendientes</b> hasta marcarlos <b>resueltos</b>. El conteo del mes por preparador sale en la hoja <b>Estado del depósito</b>.</p>'},
+
+ {id:'dash', ico:'📈', t:'Dashboard y Estado del depósito', tab:'dash', html:
+  '<ul><li><b>📊 Resumen</b>: ocupación de la nave por bloque, stock por categoría <b>PCR / TBR / OTR</b>, y <b>📤 Salidas por categoría</b> (esta semana, semana pasada, este mes, mes pasado o un rango; detalle por día y 📥 Excel).</li>'+
+  '<li>Pestañas: Diseño, Rodado, Proveedor, Mayor Stock.</li>'+
+  '<li><b>🖨️ Estado del depósito</b>: una hoja A4 con todo al momento: PCR/TBR/OTR, los 3 stocks, ocupación de racks y nave, stock por proveedor (100 un. o más), cargas y descargas del mes, errores, diferencias a buscar.</li></ul>'},
+
+ {id:'termo', ico:'🌡️', t:'Termómetro de nave', tab:'termometro', html:
+  '<p>Vista por zonas (A: rack + bloques 1-2 · B: 3-4-5 · C: 6-7-8 · D: 9-10) con cuatro lecturas: 🔄 Rotación, 📦 Stock, ⚡ Eficiencia y ⚠️ Bajo stock. Sirve para ver de un vistazo dónde se concentra el movimiento.</p>'},
+
+ {id:'scan', ico:'📷', t:'Escanear', tab:'scan', html:
+  '<ul><li>Lee el <b>código de barras del fabricante</b> (EAN/UPC) de la etiqueta. La primera vez que aparece un código, se vincula a un artículo; después se reconoce solo.</li>'+
+  '<li>Modos: <b>🚚 Carga</b> (una lectura por cubierta contra el tránsito de salida: marca cruces, sobrantes y faltantes), <b>📦 Stock</b> (conteo) y <b>📥 Descarga</b> (cantidad y lugar contra el tránsito de entrada).</li>'+
+  '<li><b>📲 Pasar al celular (QR)</b> y <b>📥 Importar escaneo del celular</b>; <b>📸 Sacar foto al código</b> si la cámara en vivo no lo toma; <b>📤 Exportar Excel</b>.</li></ul>'},
+
+ {id:'prod', ico:'⚡', t:'Productividad y Grupos', tab:'prod', html:
+  '<ul><li><b>👥 Grupos</b>: quién está en cada grupo hoy, historial, personal.</li>'+
+  '<li><b>➕ Registrar movimiento / tiempo</b>: carga, descarga, chasis, pedidos, orden y limpieza, conteo, almuerzo — con inicio, fin, unidades, viaje/pedido y dársena.</li>'+
+  '<li><b>📈 KPI horas hombre</b>, huecos de tiempo, resumen por operario y <b>📄 Informe</b>.</li></ul>'},
+
+ {id:'tareas', ico:'✅', t:'Tareas extraordinarias del día', html:
+  '<p>Desde el inicio (<b>✅ Tareas del día</b>) o <i>▾ Más → 👥 Gente y equipo</i>. Para lo que no es rutina: limpieza de racks, juntar pallets, despejar adelante, pasillos o un portón, barrer un bloque, etc.</p>'+
+  '<ul><li><b>1️⃣ Elegí el sector</b> de la nave (adelante, dársenas, racks 4S…, bloque 3 Norte, portones…), el responsable y si es urgente. <b>2️⃣ Tocá las tareas</b> (limpieza, pallets, despejar, barrer…): se agregan al toque a ese sector. Cambiás de sector y seguís. La lista del día queda agrupada por sector.</li>'+
+  '<li>Al terminar se <b>tilda</b>: queda quién y a qué hora. Lo que no se hace <b>pasa al día siguiente</b> marcado "pendiente desde…".</li>'+
+  '<li><b>🖨️ Hoja del día</b>: la lista con casillas, responsable, hora fin, observaciones, renglones en blanco y firmas. Con el calendario se ven días anteriores.</li></ul>'},
+ {id:'rrhh', ico:'🦺', t:'Checklist, Higiene y Seguridad, Viáticos, Chasis', tab:'checklist', html:
+  '<ul><li><b>🚛 Checklist</b>: máquinas, camiones y portones; se controla cada equipo y sale un informe.</li>'+
+  '<li><b>🦺 Higiene y Seguridad</b>: mapa de bloques, portones y puertas con su estado; <b>🧯 matafuegos</b> con vencimientos; resumen de seguridad del día para copiar.</li>'+
+  '<li><b>🧾 Viáticos</b>: rendiciones con exportación a Excel.</li>'+
+  '<li><b>🚛 Chasis</b>: viajes y rendición por mes, con checklist de camiones.</li></ul>'},
+
+ {id:'sistema', ico:'⚙️', t:'Sistema: base, respaldo, registro, memoria', html:
+  '<ul><li><b>💾 Archivo base</b>: cargar la base en una PC nueva. <b>📦 Exportar TODO</b> baja un archivo con todos los datos (pedidos, tránsitos, racks, nave, diferencias, DOT, etc.). <b>📥 Importar TODO</b> vuelve a ese momento y deja elegir qué partes restaurar. Guardarlo en un lugar seguro (no en GitHub).</li>'+
+  '<li><b>📜 Registro de cambios</b>: quién cambió qué y cuándo, en todo el WMS.</li>'+
+  '<li><b>💾 Memoria usada</b>: el navegador da ~5 MB por PC. Muestra qué ocupa más y cuánto queda libre.</li>'+
+  '<li><b>🧠 Pensamiento</b>: lista de ideas y pendientes con prioridad.</li></ul>'},
+
+ {id:'problemas', ico:'🛟', t:'Problemas frecuentes', html:
+  '<ul><li><b>Subí una versión nueva y no cambia</b>: es la caché de la app. Hay que <b>desregistrar el service worker</b> (F12 → Application → Service Workers → Unregister) y recargar. <b>No</b> borrar datos del sitio.</li>'+
+  '<li><b>Sale un error en rojo abajo</b>: sacale captura y anotá qué estabas haciendo. Después revisá en Mapa Racks / Tránsito que lo último haya quedado guardado.</li>'+
+  '<li><b>Memoria casi llena</b>: <i>⚙️ Sistema → 💾 Memoria usada</i>; hacé un Exportar TODO antes de limpiar nada.</li>'+
+  '<li><b>Se perdió o se rompió algo</b>: <i>Archivo base → 📥 Importar TODO</i> y elegís solo la parte afectada.</li>'+
+  '<li><b>En otra PC se ven datos distintos</b>: cada navegador guarda lo suyo; con el servidor local se comparten.</li>'+
+  '<li><b>Un número no coincide con Guerrini</b>: actualizá la ficha de pila; lo que manda es Guerrini.</li></ul>'}
+];
+function wmsIrA(tab){
+  var b=document.getElementById('maintab-'+tab)||document.getElementById('row2tab-'+tab);
+  try{ switchTab(tab, b||document.createElement('div')); }catch(e){}
+}
+function wmsManual(sec){
+  var prev=document.getElementById('man-modal'); if(prev) prev.remove();
+  var bg=document.createElement('div'); bg.id='man-modal';
+  bg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9500;display:flex;justify-content:center;padding:14px';
+  bg.onclick=function(e){ if(e.target===bg) bg.remove(); };
+  bg.innerHTML='<style>#man-modal .man-box{background:#fff;border-radius:16px;width:100%;max-width:1050px;display:flex;flex-direction:column;overflow:hidden}'+
+    '#man-modal .man-top{display:flex;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid #e5e5ea;flex-wrap:wrap}'+
+    '#man-modal .man-body{display:flex;flex:1;min-height:0}#man-modal .man-idx{width:250px;border-right:1px solid #e5e5ea;overflow:auto;padding:8px;flex-shrink:0}'+
+    '#man-modal .man-idx a{display:block;padding:7px 10px;border-radius:8px;color:#1d1d1f;text-decoration:none;font-size:13px}#man-modal .man-idx a:hover,#man-modal .man-idx a.on{background:#f2f2f7}'+
+    '#man-modal .man-txt{flex:1;overflow:auto;padding:6px 22px 30px;font-size:14px;line-height:1.55;color:#1d1d1f}#man-modal .man-sec{padding-top:14px;border-bottom:1px solid #f0f0f0;padding-bottom:12px}'+
+    '#man-modal h2{font-size:18px;margin:0 0 6px;display:flex;align-items:center;gap:8px}#man-modal li{margin:3px 0}#man-modal code{background:#f2f2f7;padding:1px 5px;border-radius:4px;font-size:12px}'+
+    '#man-modal .man-ojo{background:#fff6e5;border-left:3px solid #e09b00;padding:8px 12px;border-radius:6px;margin-top:8px;font-size:13px}'+
+    '#man-modal .man-ir{font-size:12px;padding:3px 10px;border:1px solid #0071e3;color:#0071e3;background:#fff;border-radius:12px;cursor:pointer;margin-left:auto}'+
+    '@media(max-width:700px){#man-modal .man-idx{display:none}#man-modal .man-txt{padding:4px 14px 30px}}</style>'+
+    '<div class="man-box"><div class="man-top"><b style="font-size:17px">📖 Manual de uso del WMS</b>'+
+    '<input id="man-q" type="search" placeholder="🔍 Buscar en el manual (ej: ficha, tránsito, vaciar)…" style="flex:1;min-width:200px;padding:8px 12px;border:1px solid #d2d2d7;border-radius:10px;font-size:13px">'+
+    '<button onclick="wmsManualImprimir()" style="padding:7px 12px;border:none;border-radius:8px;background:#1d1d1f;color:#fff;font-weight:600;cursor:pointer">🖨️ Imprimir</button>'+
+    '<button onclick="this.closest(\'#man-modal\').remove()" style="padding:7px 11px;border:none;border-radius:8px;background:#f2f2f7;cursor:pointer">✕</button></div>'+
+    '<div class="man-body"><div class="man-idx">'+WMS_MANUAL.map(function(m){ return '<a href="#" data-man="'+m.id+'">'+m.ico+' '+m.t+'</a>'; }).join('')+'</div>'+
+    '<div class="man-txt" id="man-txt">'+WMS_MANUAL.map(function(m){ return '<div class="man-sec" id="man-'+m.id+'"><h2>'+m.ico+' '+m.t+(m.tab?'<button class="man-ir" data-ir="'+m.tab+'">Ir al módulo →</button>':'')+'</h2>'+m.html+'</div>'; }).join('')+'</div></div></div>';
+  document.body.appendChild(bg);
+  var ir=function(id){ var el=bg.querySelector('#man-'+id); if(el) el.scrollIntoView({behavior:'smooth',block:'start'}); bg.querySelectorAll('.man-idx a').forEach(function(a){ a.classList.toggle('on',a.dataset.man===id); }); };
+  bg.addEventListener('click',function(e){ var a=e.target.closest('[data-man]'); if(a){ e.preventDefault(); ir(a.dataset.man); return; }
+    var b=e.target.closest('[data-ir]'); if(b){ bg.remove(); wmsIrA(b.dataset.ir); } });
+  bg.querySelector('#man-q').oninput=function(){ var q=this.value.toLowerCase().trim();
+    WMS_MANUAL.forEach(function(m){ var el=bg.querySelector('#man-'+m.id), lk=bg.querySelector('.man-idx [data-man="'+m.id+'"]'), ok=!q||(m.t+' '+el.textContent).toLowerCase().indexOf(q)>=0; el.style.display=ok?'':'none'; if(lk) lk.style.display=ok?'':'none'; }); };
+  if(sec) setTimeout(function(){ ir(sec); },50);
+}
+function wmsManualImprimir(){
+  var html='<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Manual de uso — WMS Halpern</title><style>@page{size:A4;margin:14mm}body{font-family:Arial,sans-serif;font-size:11.5px;line-height:1.5;color:#111}'+
+    'h1{font-size:20px;margin:0}h2{font-size:14px;margin:16px 0 4px;border-bottom:1px solid #999;padding-bottom:2px;page-break-after:avoid}.s{color:#555;font-size:10px;margin-bottom:10px}.man-ojo{background:#f5f5f5;border-left:3px solid #999;padding:6px 10px;margin-top:6px}code{font-size:10px}a{color:#111;text-decoration:none}ul,ol{margin:4px 0 4px 18px;padding:0}li{margin:2px 0}</style></head><body>'+
+    '<h1>Manual de uso — WMS Depósito Halpern</h1><div class="s">Impreso el '+new Date().toLocaleDateString('es-AR')+'</div>'+
+    '<b>Índice:</b> '+WMS_MANUAL.map(function(m,i){ return (i+1)+'. '+m.t; }).join(' · ')+
+    WMS_MANUAL.map(function(m,i){ return '<h2>'+(i+1)+'. '+m.ico+' '+m.t+'</h2>'+m.html; }).join('')+
+    '<scr'+'ipt>setTimeout(function(){window.print()},400)<'+'/scr'+'ipt></body></html>';
+  _wmsPrint(html);
+}
+
+
+// ═══ ✅ TAREAS EXTRAORDINARIAS DEL DÍA ═══════════════════════════════════════
+// 'wms_tareas' = {cat:[tareas frecuentes], L:[{id,sec,t,det,resp,prio,f (alta YYYY-MM-DD),ok,okF,okH,okU,user}]}
+// Se elige el SECTOR de la nave y se tocan las tareas: la lista del día se va armando agrupada por sector.
+// Lo que no se hace queda pendiente y aparece los días siguientes ("desde dd/mm") hasta que se tilda.
+var TAR_CAT_DEF=['Limpieza','Ordenar / juntar pallets vacíos','Despejar','Barrer','Retirar film y tablas','Acomodar mercadería','Reubicar mercadería','Sacar basura / cartón','Revisar matafuegos y salidas','Revisar / limpiar portón'];
+function tarSectores(){
+  var L=['Adelante (zona de preparación)','Dársenas / muelles','Pasillo central'];
+  try{ FRENTES.forEach(function(f){ L.push('Racks '+f.id); }); }catch(e){}
+  for(var i=1;i<=9;i++){ L.push('Bloque '+i+' Sur'); L.push('Bloque '+i+' Norte'); }
+  return L.concat(['Portones','Canales','Oficina / vestuario','Exterior / playa','Todo el depósito']);
+}
+function tarGet(){ try{ var o=JSON.parse(localStorage.getItem('wms_tareas')||'null'); if(o&&Array.isArray(o.L)){ if(!o.v2){ o.cat=TAR_CAT_DEF.slice(); o.v2=1; } return o; } }catch(e){} return {v2:1,cat:TAR_CAT_DEF.slice(),L:[]}; }
+function tarSave(o){ try{ localStorage.setItem('wms_tareas', JSON.stringify(o)); }catch(e){ showToast('❌ No se pudo guardar'); } }
+function _tarHoy(){ return _diaISO(new Date()); }
+function _tarDM(iso){ return iso?iso.slice(8)+'/'+iso.slice(5,7):''; }
+function tarDelDia(o, dia){
+  return o.L.filter(function(x){ return x.f<=dia && (!x.ok || x.okF===dia || (dia<_tarHoy() && x.okF>dia)); });
+}
+// agrupa por sector, en el orden de la nave
+function tarAgrupar(L){
+  var ord=tarSectores(), g={};
+  L.forEach(function(x){ var k=x.sec||'Sin sector'; (g[k]||(g[k]=[])).push(x); });
+  return Object.keys(g).sort(function(a,b){ var i=ord.indexOf(a), j=ord.indexOf(b); return (i<0?999:i)-(j<0?999:j); })
+    .map(function(k){ return [k, g[k].sort(function(a,b){ return (!!a.ok-!!b.ok) || ((b.prio==='alta')-(a.prio==='alta')) || (a.f<b.f?-1:1); })]; });
+}
+function tarAbrir(dia){
+  window._tarDia=dia=dia||window._tarDia||_tarHoy();
+  var o=tarGet(), L=tarDelDia(o,dia), G=tarAgrupar(L), hoy=_tarHoy(), E=function(t){ return errEsc(String(t==null?'':t)); };
+  var prev=document.getElementById('tar-modal'), st=prev?prev.querySelector('.tar-list').scrollTop:0; if(prev) prev.remove();
+  var secSel=window._tarSec||'', resp=window._tarResp||'', prio=window._tarPrio||'';
+  var bg=document.createElement('div'); bg.id='tar-modal';
+  bg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9000;display:flex;justify-content:center;padding:14px';
+  bg.onclick=function(e){ if(e.target===bg) bg.remove(); };
+  var hechas=L.filter(function(x){ return x.ok; }).length, inp='padding:8px 10px;border:1px solid #d2d2d7;border-radius:9px;font-size:13px';
+  bg.innerHTML='<div style="background:#fff;border-radius:16px;width:100%;max-width:860px;display:flex;flex-direction:column;overflow:hidden">'+
+   '<div style="display:flex;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid #e5e5ea;flex-wrap:wrap">'+
+    '<b style="font-size:17px">✅ Tareas extraordinarias</b><span style="font-size:13px;color:#6e6e73">'+hechas+' de '+L.length+' hechas · '+G.length+' sectores</span>'+
+    '<input type="date" value="'+dia+'" max="'+hoy+'" onchange="tarAbrir(this.value)" style="margin-left:auto;'+inp+';padding:5px 8px">'+
+    (dia!==hoy?'<button onclick="tarAbrir(\''+hoy+'\')" style="padding:6px 10px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer">Hoy</button>':'')+
+    '<button onclick="tarImprimir()" style="padding:7px 12px;border:none;border-radius:8px;background:#1d1d1f;color:#fff;font-weight:600;cursor:pointer">🖨️ Hoja del día</button>'+
+    '<button onclick="this.closest(\'#tar-modal\').remove()" style="padding:7px 11px;border:none;border-radius:8px;background:#f2f2f7;cursor:pointer">✕</button></div>'+
+   (dia===hoy?'<div style="padding:10px 16px;border-bottom:1px solid #f0f0f0;background:#fafafa">'+
+    '<div style="display:grid;grid-template-columns:1.6fr 1.2fr 1.2fr auto;gap:6px;margin-bottom:8px">'+
+     '<select id="tar-sec" style="'+inp+';font-weight:600"><option value="">1️⃣ Elegí el sector de la nave…</option>'+tarSectores().map(function(x){ return '<option'+(x===secSel?' selected':'')+'>'+E(x)+'</option>'; }).join('')+'</select>'+
+     '<input id="tar-det" placeholder="Detalle (opcional): portón 4, nivel 1…" style="'+inp+'">'+
+     '<input id="tar-resp" value="'+E(resp)+'" placeholder="Responsable / grupo" list="tar-resps" style="'+inp+'">'+
+     '<select id="tar-prio" style="'+inp+'"><option value="">Normal</option><option value="alta"'+(prio==='alta'?' selected':'')+'>🔴 Urgente</option></select></div>'+
+    '<div style="font-size:11.5px;color:#6e6e73;margin-bottom:5px">2️⃣ Tocá las tareas para ese sector (se agregan al toque):</div>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap">'+o.cat.map(function(c,i){ return '<button data-tcat="'+i+'" style="font-size:12.5px;padding:5px 11px;border-radius:14px;border:1px solid #0071e3;color:#0071e3;background:#fff;cursor:pointer">+ '+E(c)+'</button>'; }).join('')+
+      '<span style="display:inline-flex;gap:4px"><input id="tar-t" placeholder="Otra tarea…" style="'+inp+';padding:5px 9px;width:160px"><button id="tar-add" style="padding:5px 11px;border:none;border-radius:9px;background:#0071e3;color:#fff;font-weight:700;cursor:pointer">+</button></span></div>'+
+    '<label style="font-size:11px;color:#86868b;display:flex;gap:5px;margin-top:6px;align-items:center"><input type="checkbox" id="tar-guardar"> guardar "otra tarea" en los botones</label>'+
+    '<datalist id="tar-resps">'+Array.from(new Set(o.L.map(function(x){ return x.resp; }).filter(Boolean))).map(function(r){ return '<option value="'+E(r)+'">'; }).join('')+'</datalist></div>':
+    '<div style="padding:8px 16px;font-size:12px;color:#86868b;border-bottom:1px solid #f0f0f0">Día pasado: se ve lo que estaba pendiente y lo que se hizo ese día.</div>')+
+   '<div class="tar-list" style="overflow:auto;flex:1;padding:4px 16px 16px">'+
+    (G.length?G.map(function(g){ var hh=g[1].filter(function(x){ return x.ok; }).length;
+      return '<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;padding:5px 8px;background:#f2f2f7;border-radius:8px;font-weight:700;font-size:13px">📍 '+E(g[0])+'<span style="font-weight:400;color:#86868b;font-size:12px">'+hh+'/'+g[1].length+'</span>'+
+        (dia===hoy?'<button data-tsec="'+E(g[0])+'" style="margin-left:auto;font-size:11px;border:none;background:none;color:#0071e3;cursor:pointer">+ agregar acá</button>':'')+'</div>'+
+        g[1].map(function(x){ var arr=x.f<dia&&!x.ok;
+          return '<div style="display:flex;gap:10px;align-items:center;padding:8px 4px 8px 10px;border-bottom:1px solid #f4f4f4;'+(x.ok?'opacity:.55':'')+'">'+
+            '<input type="checkbox" '+(x.ok?'checked':'')+' data-tok="'+x.id+'" style="width:20px;height:20px;cursor:pointer;flex-shrink:0">'+
+            '<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600;'+(x.ok?'text-decoration:line-through':'')+'">'+(x.prio==='alta'?'🔴 ':'')+E(x.t)+(x.det?' <span style="font-weight:400;color:#3a3a3c">· '+E(x.det)+'</span>':'')+'</div>'+
+              '<div style="font-size:11.5px;color:#86868b">'+(x.resp?'👤 '+E(x.resp)+' · ':'')+(arr?'<b style="color:#d68910">pendiente desde '+_tarDM(x.f)+'</b>':'cargada '+_tarDM(x.f))+
+              (x.ok?' · ✓ '+_tarDM(x.okF)+' '+(x.okH||'')+(x.okU?' ('+E(x.okU)+')':''):'')+'</div></div>'+
+            (dia===hoy?'<button data-tdel="'+x.id+'" title="Borrar" style="border:none;background:none;color:#c7c7cc;cursor:pointer;font-size:15px">🗑️</button>':'')+'</div>'; }).join('')+'</div>'; }).join('')
+     :'<div style="text-align:center;color:#86868b;padding:30px">'+(dia===hoy?'Elegí un sector y tocá las tareas: la lista del día se arma acá.':'Sin tareas ese día.')+'</div>')+
+   '</div></div>';
+  document.body.appendChild(bg);
+  bg.querySelector('.tar-list').scrollTop=st;
+  var q=function(s){ return bg.querySelector(s); };
+  var recordar=function(){ if(!q('#tar-sec')) return; window._tarSec=q('#tar-sec').value; window._tarResp=q('#tar-resp').value; window._tarPrio=q('#tar-prio').value; };
+  var agregar=function(t){
+    recordar(); var sec=q('#tar-sec').value; if(!sec){ showToast('1️⃣ Elegí primero el sector'); q('#tar-sec').focus(); return; }
+    var O=tarGet(); O.L.push({id:'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,5), sec:sec, t:t, det:q('#tar-det').value.trim(), resp:q('#tar-resp').value.trim(), prio:q('#tar-prio').value, f:_tarHoy(), user:wmsUsuario()});
+    var lim=_diaISO(new Date(Date.now()-90*864e5)); O.L=O.L.filter(function(x){ return !(x.ok && x.okF<lim); });
+    if(typeof auditCtx==='function') auditCtx('Cargó tarea', sec+' · '+t);
+    tarSave(O); showToast('✅ '+t+' · '+sec); tarAbrir(dia); };
+  bg.addEventListener('click',function(e){
+    var c=e.target.closest('[data-tcat]'); if(c){ agregar(o.cat[+c.dataset.tcat]); return; }
+    var sb=e.target.closest('[data-tsec]'); if(sb){ var s=q('#tar-sec'); if(s){ s.value=sb.dataset.tsec; recordar(); s.scrollIntoView({block:'nearest'}); s.style.outline='2px solid #0071e3'; setTimeout(function(){ s.style.outline=''; },900); } return; }
+    var d=e.target.closest('[data-tdel]'); if(d){ if(!confirm('¿Borrar esta tarea?')) return; var O=tarGet(); O.L=O.L.filter(function(x){ return x.id!==d.dataset.tdel; }); tarSave(O); tarAbrir(dia); } });
+  bg.addEventListener('change',function(e){
+    if(e.target.id==='tar-sec'||e.target.id==='tar-prio'){ recordar(); return; }
+    var k=e.target.dataset&&e.target.dataset.tok; if(!k) return;
+    var O=tarGet(), x=O.L.find(function(y){ return y.id===k; }); if(!x) return;
+    if(e.target.checked){ x.ok=true; x.okF=_tarHoy(); x.okH=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}); x.okU=wmsUsuario(); }
+    else { delete x.ok; delete x.okF; delete x.okH; delete x.okU; }
+    if(typeof auditCtx==='function') auditCtx((x.ok?'Tildó':'Destildó')+' tarea', (x.sec||'')+' · '+x.t);
+    tarSave(O); tarAbrir(dia); });
+  var add=q('#tar-add'); if(add){ add.onclick=function(){ var t=q('#tar-t').value.trim(); if(!t){ showToast('Escribí la tarea'); return; }
+      if(q('#tar-guardar').checked){ var O=tarGet(); if(O.cat.indexOf(t)<0){ O.cat.push(t); tarSave(O); o=O; } } agregar(t); };
+    q('#tar-t').onkeydown=function(ev){ if(ev.key==='Enter') add.click(); }; q('#tar-resp').onchange=recordar; }
+}
+function tarImprimir(){
+  var dia=window._tarDia||_tarHoy(), G=tarAgrupar(tarDelDia(tarGet(),dia)), E=function(t){ return errEsc(String(t==null?'':t)); };
+  var html='<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Tareas extraordinarias '+_tarDM(dia)+'</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;font-size:12px;color:#111}'+
+    'h1{font-size:17px;margin:0}.s{font-size:10px;color:#555;margin-bottom:10px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px;text-align:left;vertical-align:top}th{background:#eee;font-size:11px}.c{width:9mm;text-align:center;font-size:15px}'+
+    'tr.sec td{background:#e4e4e4;font-weight:bold;font-size:12px}tr{page-break-inside:avoid}</style></head><body>'+
+    '<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #111;padding-bottom:4px;margin-bottom:6px"><div><div class="s" style="margin:0">HALPERN NEUMÁTICOS · DEPÓSITO MENDOZA</div><h1>Tareas extraordinarias del día</h1></div><div style="font-size:12px">Fecha: <b>'+dia.split('-').reverse().join('/')+'</b></div></div>'+
+    '<div class="s">Encargado: ______________________ &nbsp;&nbsp; Turno: __________</div>'+
+    '<table><tr><th class="c">✓</th><th>Tarea</th><th>Detalle</th><th style="width:28mm">Responsable</th><th style="width:20mm">Hora fin</th><th style="width:32mm">Obs.</th></tr>'+
+    G.map(function(g){ return '<tr class="sec"><td colspan="6">📍 '+E(g[0])+'</td></tr>'+g[1].map(function(x){ return '<tr><td class="c">'+(x.ok?'✓':'☐')+'</td><td><b>'+(x.prio==='alta'?'URGENTE · ':'')+E(x.t)+'</b>'+(x.f<dia&&!x.ok?'<br><span style="font-size:10px">pendiente desde '+_tarDM(x.f)+'</span>':'')+'</td><td>'+E(x.det)+'</td><td>'+E(x.resp)+'</td><td>'+(x.ok?E(x.okH):'')+'</td><td></td></tr>'; }).join(''); }).join('')+
+    '<tr class="sec"><td colspan="6">Otras (anotar a mano: sector · tarea)</td></tr>'+new Array(6).join('<tr><td class="c">☐</td><td style="height:7mm"></td><td></td><td></td><td></td><td></td></tr>')+
+    '</table><div style="margin-top:22px;display:flex;gap:40px"><div style="flex:1;border-top:1px solid #111;padding-top:3px">Firma encargado</div><div style="flex:1;border-top:1px solid #111;padding-top:3px">Controló</div></div>'+
+    '<scr'+'ipt>setTimeout(function(){window.print()},400)<'+'/scr'+'ipt></body></html>';
+  _wmsPrint(html);
+}
 function hojaEstadoDeposito(){
   var nf=function(v){ return Math.round(+v||0).toLocaleString('es-AR'); }, E=function(t){ return errEsc(String(t==null?'':t)); };
   var ahora=new Date(), MES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][ahora.getMonth()];
