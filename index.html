@@ -77,36 +77,49 @@
   function fusionar(baseStr, locStr, remStr){
     var B,L,R;
     try{ L = JSON.parse(locStr); R = JSON.parse(remStr); B = baseStr!=null ? JSON.parse(baseStr) : null; }catch(e){ return locStr; }
+    return J(mezclar(B, L, R));
+  }
+  function esObj(x){ return x && typeof x==='object' && !Array.isArray(x); }
+  // Fusión recursiva: listas por id; objetos propiedad por propiedad (y adentro, otra vez)
+  function mezclar(B, L, R){
     if(Array.isArray(L) && Array.isArray(R)){
-      var Bm={}, Lm={}, Rm={}; (Array.isArray(B)?B:[]).forEach(function(x){ Bm[idDe(x)]=J(x); });
+      var Bm={}, Bo={}, Lm={}, Rm={};
+      (Array.isArray(B)?B:[]).forEach(function(x){ Bm[idDe(x)]=J(x); Bo[idDe(x)]=x; });
       L.forEach(function(x){ Lm[idDe(x)]=x; }); R.forEach(function(x){ Rm[idDe(x)]=x; });
       var out=[], usados={};
       L.forEach(function(x){
         var id=idDe(x); if(usados[id]) return; usados[id]=1;
         var enR = Object.prototype.hasOwnProperty.call(Rm,id), enB = Object.prototype.hasOwnProperty.call(Bm,id);
-        if(enR){ out.push(J(x)===Bm[id] ? Rm[id] : x); }          // cambió acá → local; si no → remoto
-        else if(!(enB && J(x)===Bm[id])) out.push(x);               // borrado allá y sin tocar acá → se va
+        if(enR){
+          var cambioL = J(x)!==Bm[id], cambioR = J(Rm[id])!==Bm[id];
+          if(!cambioL) out.push(Rm[id]);                                  // solo cambió allá
+          else if(!cambioR || !enB) out.push(x);                          // solo cambió acá
+          else out.push(esObj(x)&&esObj(Rm[id]) ? mezclar(Bo[id], x, Rm[id]) : x);   // los dos: campo por campo
+        }
+        else if(!(enB && J(x)===Bm[id])) out.push(x);                     // borrado allá y sin tocar acá → se va
       });
-      // Nuevos de la otra máquina: adelante si en el remoto están antes que lo compartido (historiales)
       var primerComun = -1; R.some(function(x,i){ if(Lm[idDe(x)]!==undefined){ primerComun=i; return true; } return false; });
       var adelante=[], atras=[];
       R.forEach(function(x,i){
         var id=idDe(x); if(usados[id]) return;
         var enB = Object.prototype.hasOwnProperty.call(Bm,id);
-        if(enB && J(x)===Bm[id]) return;                            // lo borré acá
+        if(enB && J(x)===Bm[id]) return;                                  // lo borré acá
         usados[id]=1; (primerComun<0 || i<primerComun ? adelante : atras).push(x);
       });
-      return J(adelante.concat(out, atras));
+      return adelante.concat(out, atras);
     }
-    if(L && R && typeof L==='object' && typeof R==='object' && !Array.isArray(L) && !Array.isArray(R)){
-      var b = (B && typeof B==='object' && !Array.isArray(B)) ? B : {};
-      var o = {};
+    if(esObj(L) && esObj(R)){
+      var b = esObj(B) ? B : {}, o = {};
       Object.keys(R).forEach(function(p){ o[p]=R[p]; });
-      Object.keys(L).forEach(function(p){ if(J(L[p])!==J(b[p])) o[p]=L[p]; });          // lo que cambié acá gana
-      Object.keys(b).forEach(function(p){ if(!(p in L) && J(R[p])===J(b[p])) delete o[p]; }); // lo que borré acá
-      return J(o);
+      Object.keys(L).forEach(function(p){
+        if(J(L[p])===J(b[p])) return;                                     // no lo toqué: queda lo de allá
+        if(!(p in R) || J(R[p])===J(b[p])){ o[p]=L[p]; return; }          // solo lo cambié yo
+        o[p] = (typeof L[p]==='object' && L[p] && typeof R[p]==='object' && R[p]) ? mezclar(b[p], L[p], R[p]) : L[p];
+      });
+      Object.keys(b).forEach(function(p){ if(!(p in L) && J(R[p])===J(b[p])) delete o[p]; });
+      return o;
     }
-    return locStr;                                                   // texto/número: gana lo local
+    return L;                                                             // texto/número: gana lo local
   }
 
   // ── Subida (con reintento y fusión si hubo conflicto) ──────────────────
@@ -3539,8 +3552,12 @@ function aplicarFichaPila(filas, origen){
   var antes=DATA.reduce(function(a,r){return a+(r.stock||0);},0);
   var act=0, cambiados=0, ceros=[], nuevos=[];
   var idx={}; DATA.forEach(function(r){ idx[String(r.art)]=r; });
+  // La ficha trae el stock FÍSICO, que todavía incluye lo de los pedidos en tránsito sin despachar.
+  // En el WMS esos pedidos ya están descontados (stock = físico − pendiente), así que se restan acá;
+  // si no, el stock queda inflado y no saltan los avisos de "pide más que stock".
+  var _pendFicha={}; try{ transitoGetAll().forEach(function(x){ if(x.flujo==='salida'&&x.descontado&&x.estado==='transito') (x.items||[]).forEach(function(it){ var k=String(it.art); _pendFicha[k]=(_pendFicha[k]||0)+(+it.cant||0); }); }); }catch(e){}
   DATA.forEach(function(r){
-    var f=ficha[String(r.art)], prev=r.stock||0, nuevo=f?f.stock:0;
+    var f=ficha[String(r.art)], prev=r.stock||0, nuevo=(f?f.stock:0)-(_pendFicha[String(r.art)]||0);
     if(f) act++; else if(prev!==0) ceros.push({art:r.art,med:r.med,diseno:r.diseno,prov:r.prov,bloque:r.bloque,prev:prev});
     if(nuevo!==prev){ r.stock=nuevo; cambiados++; }
     r.pall=Math.max(0,Math.floor(Math.max(0,r.stock)/(r.max_pos||32)));
@@ -10233,7 +10250,8 @@ var WMS_MANUAL = [
  {id:'tareas', ico:'✅', t:'Tareas extraordinarias del día', html:
   '<p>Desde el inicio (<b>✅ Tareas del día</b>) o <i>▾ Más → 👥 Gente y equipo</i>. Para lo que no es rutina: limpieza de racks, juntar pallets, despejar adelante, pasillos o un portón, barrer un bloque, etc.</p>'+
   '<ul><li><b>1️⃣ Elegí el sector</b> de la nave (adelante, dársenas, racks 4S…, bloque 3 Norte, portones…), el responsable y si es urgente. <b>2️⃣ Tocá las tareas</b> (limpieza, pallets, despejar, barrer…): se agregan al toque a ese sector. Cambiás de sector y seguís. La lista del día queda agrupada por sector.</li>'+
-  '<li>Al terminar se <b>tilda</b>: queda quién y a qué hora. Lo que no se hace <b>pasa al día siguiente</b> marcado "pendiente desde…".</li>'+
+  '<li>Al terminar se <b>tilda</b>: queda quién y a qué hora. <b>Cada día arranca con su lista nueva.</b> Lo que quedó sin hacer aparece arriba en <b>⏳ Pendientes de días anteriores</b>: elegís <b>→ Hoy</b> o <b>Descartar</b>.</li>'+
+  '<li><b>📒 Registro</b>: todos los días con lo hecho y lo que quedó, por sector, con hoja por día y <b>📥 Excel</b>.</li>'+
   '<li><b>🖨️ Hoja del día</b>: la lista con casillas, responsable, hora fin, observaciones, renglones en blanco y firmas. Con el calendario se ven días anteriores.</li></ul>'},
  {id:'rrhh', ico:'🦺', t:'Checklist, Higiene y Seguridad, Viáticos, Chasis', tab:'checklist', html:
   '<ul><li><b>🚛 Checklist</b>: máquinas, camiones y portones; se controla cada equipo y sale un informe.</li>'+
@@ -10313,9 +10331,10 @@ function tarGet(){ try{ var o=JSON.parse(localStorage.getItem('wms_tareas')||'nu
 function tarSave(o){ try{ localStorage.setItem('wms_tareas', JSON.stringify(o)); }catch(e){ showToast('❌ No se pudo guardar'); } }
 function _tarHoy(){ return _diaISO(new Date()); }
 function _tarDM(iso){ return iso?iso.slice(8)+'/'+iso.slice(5,7):''; }
-function tarDelDia(o, dia){
-  return o.L.filter(function(x){ return x.f<=dia && (!x.ok || x.okF===dia || (dia<_tarHoy() && x.okF>dia)); });
-}
+// Cada día arranca con su propia lista: solo las tareas cargadas (o pasadas) a ese día.
+function tarDelDia(o, dia){ return o.L.filter(function(x){ return x.f===dia && !x.desc; }); }
+// Pendientes de días anteriores (no se pasan solas: se eligen con "Pasar a hoy")
+function tarPendAnt(o){ var h=_tarHoy(); return o.L.filter(function(x){ return x.f<h && !x.ok && !x.desc; }).sort(function(a,b){ return a.f<b.f?-1:1; }); }
 // agrupa por sector, en el orden de la nave
 function tarAgrupar(L){
   var ord=tarSectores(), g={};
@@ -10337,8 +10356,13 @@ function tarAbrir(dia){
     '<b style="font-size:17px">✅ Tareas extraordinarias</b><span style="font-size:13px;color:#6e6e73">'+hechas+' de '+L.length+' hechas · '+G.length+' sectores</span>'+
     '<input type="date" value="'+dia+'" max="'+hoy+'" onchange="tarAbrir(this.value)" style="margin-left:auto;'+inp+';padding:5px 8px">'+
     (dia!==hoy?'<button onclick="tarAbrir(\''+hoy+'\')" style="padding:6px 10px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer">Hoy</button>':'')+
+    '<button onclick="tarRegistro()" style="padding:7px 12px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;font-weight:600;cursor:pointer">📒 Registro</button>'+
     '<button onclick="tarImprimir()" style="padding:7px 12px;border:none;border-radius:8px;background:#1d1d1f;color:#fff;font-weight:600;cursor:pointer">🖨️ Hoja del día</button>'+
     '<button onclick="this.closest(\'#tar-modal\').remove()" style="padding:7px 11px;border:none;border-radius:8px;background:#f2f2f7;cursor:pointer">✕</button></div>'+
+   (dia===hoy && tarPendAnt(o).length?'<details style="padding:8px 16px;border-bottom:1px solid #f0f0f0;background:#fff8ec"><summary style="cursor:pointer;font-size:13px;font-weight:700;color:#a86500">⏳ Pendientes de días anteriores · '+tarPendAnt(o).length+' <span style="font-weight:400;color:#86868b">(no se pasan solas: elegí cuáles siguen hoy)</span></summary>'+
+     '<div style="margin-top:6px"><button data-tpasartodo="1" style="font-size:11.5px;padding:3px 10px;border:1px solid #a86500;color:#a86500;background:#fff;border-radius:10px;cursor:pointer;margin-bottom:4px">→ Pasar todas a hoy</button>'+
+     tarPendAnt(o).map(function(x){ return '<div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-top:1px solid #f3e6cc;font-size:13px"><span style="color:#86868b;width:44px">'+_tarDM(x.f)+'</span><span style="flex:1"><b>'+E(x.sec||'Sin sector')+'</b> · '+(x.prio==='alta'?'🔴 ':'')+E(x.t)+(x.det?' · '+E(x.det):'')+(x.resp?' <span style="color:#86868b">· '+E(x.resp)+'</span>':'')+'</span>'+
+       '<button data-tpasar="'+x.id+'" style="font-size:11.5px;padding:3px 9px;border:none;border-radius:8px;background:#a86500;color:#fff;cursor:pointer">→ Hoy</button><button data-tdesc="'+x.id+'" title="No se hace" style="font-size:11.5px;padding:3px 9px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer">Descartar</button></div>'; }).join('')+'</div></details>':'')+
    (dia===hoy?'<div style="padding:10px 16px;border-bottom:1px solid #f0f0f0;background:#fafafa">'+
     '<div style="display:grid;grid-template-columns:1.6fr 1.2fr 1.2fr auto;gap:6px;margin-bottom:8px">'+
      '<select id="tar-sec" style="'+inp+';font-weight:600"><option value="">1️⃣ Elegí el sector de la nave…</option>'+tarSectores().map(function(x){ return '<option'+(x===secSel?' selected':'')+'>'+E(x)+'</option>'; }).join('')+'</select>'+
@@ -10355,11 +10379,11 @@ function tarAbrir(dia){
     (G.length?G.map(function(g){ var hh=g[1].filter(function(x){ return x.ok; }).length;
       return '<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;padding:5px 8px;background:#f2f2f7;border-radius:8px;font-weight:700;font-size:13px">📍 '+E(g[0])+'<span style="font-weight:400;color:#86868b;font-size:12px">'+hh+'/'+g[1].length+'</span>'+
         (dia===hoy?'<button data-tsec="'+E(g[0])+'" style="margin-left:auto;font-size:11px;border:none;background:none;color:#0071e3;cursor:pointer">+ agregar acá</button>':'')+'</div>'+
-        g[1].map(function(x){ var arr=x.f<dia&&!x.ok;
+        g[1].map(function(x){
           return '<div style="display:flex;gap:10px;align-items:center;padding:8px 4px 8px 10px;border-bottom:1px solid #f4f4f4;'+(x.ok?'opacity:.55':'')+'">'+
             '<input type="checkbox" '+(x.ok?'checked':'')+' data-tok="'+x.id+'" style="width:20px;height:20px;cursor:pointer;flex-shrink:0">'+
             '<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600;'+(x.ok?'text-decoration:line-through':'')+'">'+(x.prio==='alta'?'🔴 ':'')+E(x.t)+(x.det?' <span style="font-weight:400;color:#3a3a3c">· '+E(x.det)+'</span>':'')+'</div>'+
-              '<div style="font-size:11.5px;color:#86868b">'+(x.resp?'👤 '+E(x.resp)+' · ':'')+(arr?'<b style="color:#d68910">pendiente desde '+_tarDM(x.f)+'</b>':'cargada '+_tarDM(x.f))+
+              '<div style="font-size:11.5px;color:#86868b">'+(x.resp?'👤 '+E(x.resp)+' · ':'')+(x.origF?'<b style="color:#d68910">viene del '+_tarDM(x.origF)+'</b>':'cargada '+_tarDM(x.f))+
               (x.ok?' · ✓ '+_tarDM(x.okF)+' '+(x.okH||'')+(x.okU?' ('+E(x.okU)+')':''):'')+'</div></div>'+
             (dia===hoy?'<button data-tdel="'+x.id+'" title="Borrar" style="border:none;background:none;color:#c7c7cc;cursor:pointer;font-size:15px">🗑️</button>':'')+'</div>'; }).join('')+'</div>'; }).join('')
      :'<div style="text-align:center;color:#86868b;padding:30px">'+(dia===hoy?'Elegí un sector y tocá las tareas: la lista del día se arma acá.':'Sin tareas ese día.')+'</div>')+
@@ -10371,11 +10395,15 @@ function tarAbrir(dia){
   var agregar=function(t){
     recordar(); var sec=q('#tar-sec').value; if(!sec){ showToast('1️⃣ Elegí primero el sector'); q('#tar-sec').focus(); return; }
     var O=tarGet(); O.L.push({id:'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,5), sec:sec, t:t, det:q('#tar-det').value.trim(), resp:q('#tar-resp').value.trim(), prio:q('#tar-prio').value, f:_tarHoy(), user:wmsUsuario()});
-    var lim=_diaISO(new Date(Date.now()-90*864e5)); O.L=O.L.filter(function(x){ return !(x.ok && x.okF<lim); });
+    var lim=_diaISO(new Date(Date.now()-180*864e5)); O.L=O.L.filter(function(x){ return !((x.ok||x.desc) && x.f<lim); });
     if(typeof auditCtx==='function') auditCtx('Cargó tarea', sec+' · '+t);
     tarSave(O); showToast('✅ '+t+' · '+sec); tarAbrir(dia); };
   bg.addEventListener('click',function(e){
     var c=e.target.closest('[data-tcat]'); if(c){ agregar(o.cat[+c.dataset.tcat]); return; }
+    var ps=e.target.closest('[data-tpasar],[data-tpasartodo],[data-tdesc]'); if(ps){ var O=tarGet(), h=_tarHoy(), ids=ps.dataset.tpasartodo?tarPendAnt(O).map(function(x){ return x.id; }):[ps.dataset.tpasar||ps.dataset.tdesc];
+      O.L.forEach(function(x){ if(ids.indexOf(x.id)<0) return; if(ps.dataset.tdesc){ x.desc=true; x.descF=h; } else { x.origF=x.origF||x.f; x.f=h; } });
+      if(typeof auditCtx==='function') auditCtx(ps.dataset.tdesc?'Descartó tarea pendiente':'Pasó tareas pendientes a hoy', ids.length+' tarea(s)');
+      tarSave(O); tarAbrir(dia); return; }
     var sb=e.target.closest('[data-tsec]'); if(sb){ var s=q('#tar-sec'); if(s){ s.value=sb.dataset.tsec; recordar(); s.scrollIntoView({block:'nearest'}); s.style.outline='2px solid #0071e3'; setTimeout(function(){ s.style.outline=''; },900); } return; }
     var d=e.target.closest('[data-tdel]'); if(d){ if(!confirm('¿Borrar esta tarea?')) return; var O=tarGet(); O.L=O.L.filter(function(x){ return x.id!==d.dataset.tdel; }); tarSave(O); tarAbrir(dia); } });
   bg.addEventListener('change',function(e){
@@ -10390,6 +10418,37 @@ function tarAbrir(dia){
       if(q('#tar-guardar').checked){ var O=tarGet(); if(O.cat.indexOf(t)<0){ O.cat.push(t); tarSave(O); o=O; } } agregar(t); };
     q('#tar-t').onkeydown=function(ev){ if(ev.key==='Enter') add.click(); }; q('#tar-resp').onchange=recordar; }
 }
+// 📒 Registro: qué se hizo cada día (y qué quedó), por sector, con Excel
+function tarRegistro(){
+  var o=tarGet(), E=function(t){ return errEsc(String(t==null?'':t)); }, dias={};
+  o.L.forEach(function(x){ var d=dias[x.f]||(dias[x.f]={L:[],ok:0,desc:0}); d.L.push(x); if(x.ok) d.ok++; if(x.desc) d.desc++; });
+  var keys=Object.keys(dias).sort().reverse(), tot=o.L.length, okT=o.L.filter(function(x){ return x.ok; }).length;
+  var porSec={}; o.L.forEach(function(x){ if(!x.ok) return; var k=x.sec||'Sin sector'; porSec[k]=(porSec[k]||0)+1; });
+  var prev=document.getElementById('tar-reg'); if(prev) prev.remove();
+  var bg=document.createElement('div'); bg.id='tar-reg';
+  bg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9100;display:flex;justify-content:center;padding:14px;overflow:auto';
+  bg.onclick=function(e){ if(e.target===bg) bg.remove(); };
+  bg.innerHTML='<div style="background:#fff;border-radius:16px;width:100%;max-width:820px;padding:14px 16px;height:fit-content">'+
+    '<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><b style="font-size:17px">📒 Registro de tareas</b><span style="color:#6e6e73;font-size:13px">'+okT+' hechas de '+tot+' cargadas</span>'+
+    '<button onclick="tarExcel()" style="margin-left:auto;padding:6px 12px;border:none;border-radius:8px;background:#3f7d55;color:#fff;font-weight:600;cursor:pointer">📥 Excel</button>'+
+    '<button onclick="this.closest(\'#tar-reg\').remove()" style="padding:6px 10px;border:none;border-radius:8px;background:#f2f2f7;cursor:pointer">✕</button></div>'+
+    (Object.keys(porSec).length?'<div style="font-size:12px;color:#3a3a3c;margin-bottom:8px"><b>Hechas por sector:</b> '+Object.keys(porSec).sort(function(a,b){ return porSec[b]-porSec[a]; }).map(function(k){ return E(k)+' <b>'+porSec[k]+'</b>'; }).join(' · ')+'</div>':'')+
+    (keys.length?keys.map(function(d){ var x=dias[d], pend=x.L.length-x.ok-x.desc;
+      return '<details style="border-top:1px solid #f0f0f0;padding:7px 0"><summary style="cursor:pointer;display:flex;gap:10px;align-items:center;font-size:13.5px"><b style="width:120px">'+new Date(d+'T12:00').toLocaleDateString('es-AR',{weekday:'short',day:'2-digit',month:'2-digit'})+'</b>'+
+        '<span style="color:#3f7d55">✓ '+x.ok+' hechas</span>'+(pend?'<span style="color:#a86500">⏳ '+pend+' sin hacer</span>':'')+(x.desc?'<span style="color:#86868b">'+x.desc+' descartadas</span>':'')+
+        '<button onclick="event.preventDefault();window._tarDia=\''+d+'\';tarImprimir()" style="margin-left:auto;font-size:11px;padding:3px 9px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer">🖨️ Hoja</button></summary>'+
+        '<div style="padding:4px 0 0 10px">'+tarAgrupar(x.L).map(function(g){ return '<div style="font-size:12px;font-weight:700;margin-top:5px">📍 '+E(g[0])+'</div>'+g[1].map(function(t){
+          return '<div style="font-size:12.5px;padding:2px 0 2px 12px;color:'+(t.ok?'#1d1d1f':t.desc?'#aaa':'#a86500')+'">'+(t.ok?'✓':t.desc?'✕':'○')+' '+E(t.t)+(t.det?' · '+E(t.det):'')+(t.resp?' <span style="color:#86868b">· '+E(t.resp)+'</span>':'')+
+            (t.ok?' <span style="color:#86868b;font-size:11px">('+(t.okF!==t.f?_tarDM(t.okF)+' ':'')+(t.okH||'')+(t.okU?' '+E(t.okU):'')+')</span>':'')+(!t.ok&&!t.desc&&t.f<_tarHoy()?' <span style="font-size:11px">— quedó pendiente</span>':'')+'</div>'; }).join(''); }).join('')+'</div></details>'; }).join('')
+      :'<div style="color:#86868b;padding:20px;text-align:center">Todavía no hay tareas cargadas.</div>')+
+    '<div style="font-size:11px;color:#86868b;margin-top:8px">Se guardan 6 meses.</div></div>';
+  document.body.appendChild(bg);
+}
+function tarExcel(){
+  var aoa=[['FECHA','SECTOR','TAREA','DETALLE','RESPONSABLE','URGENTE','ESTADO','HECHA EL','HORA','TILDÓ','CARGÓ']];
+  tarGet().L.slice().sort(function(a,b){ return a.f<b.f?-1:1; }).forEach(function(x){ aoa.push([x.f.split('-').reverse().join('/'), x.sec||'', x.t, x.det||'', x.resp||'', x.prio==='alta'?'SÍ':'', x.ok?'Hecha':x.desc?'Descartada':'Pendiente', x.okF?x.okF.split('-').reverse().join('/'):'', x.okH||'', x.okU||'', x.user||'']); });
+  var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Tareas'); XLSX.writeFile(wb,'Tareas_extraordinarias_'+_tarHoy()+'.xlsx');
+}
 function tarImprimir(){
   var dia=window._tarDia||_tarHoy(), G=tarAgrupar(tarDelDia(tarGet(),dia)), E=function(t){ return errEsc(String(t==null?'':t)); };
   var html='<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Tareas extraordinarias '+_tarDM(dia)+'</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;font-size:12px;color:#111}'+
@@ -10398,7 +10457,7 @@ function tarImprimir(){
     '<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #111;padding-bottom:4px;margin-bottom:6px"><div><div class="s" style="margin:0">HALPERN NEUMÁTICOS · DEPÓSITO MENDOZA</div><h1>Tareas extraordinarias del día</h1></div><div style="font-size:12px">Fecha: <b>'+dia.split('-').reverse().join('/')+'</b></div></div>'+
     '<div class="s">Encargado: ______________________ &nbsp;&nbsp; Turno: __________</div>'+
     '<table><tr><th class="c">✓</th><th>Tarea</th><th>Detalle</th><th style="width:28mm">Responsable</th><th style="width:20mm">Hora fin</th><th style="width:32mm">Obs.</th></tr>'+
-    G.map(function(g){ return '<tr class="sec"><td colspan="6">📍 '+E(g[0])+'</td></tr>'+g[1].map(function(x){ return '<tr><td class="c">'+(x.ok?'✓':'☐')+'</td><td><b>'+(x.prio==='alta'?'URGENTE · ':'')+E(x.t)+'</b>'+(x.f<dia&&!x.ok?'<br><span style="font-size:10px">pendiente desde '+_tarDM(x.f)+'</span>':'')+'</td><td>'+E(x.det)+'</td><td>'+E(x.resp)+'</td><td>'+(x.ok?E(x.okH):'')+'</td><td></td></tr>'; }).join(''); }).join('')+
+    G.map(function(g){ return '<tr class="sec"><td colspan="6">📍 '+E(g[0])+'</td></tr>'+g[1].map(function(x){ return '<tr><td class="c">'+(x.ok?'✓':'☐')+'</td><td><b>'+(x.prio==='alta'?'URGENTE · ':'')+E(x.t)+'</b>'+(x.origF?'<br><span style="font-size:10px">viene del '+_tarDM(x.origF)+'</span>':'')+'</td><td>'+E(x.det)+'</td><td>'+E(x.resp)+'</td><td>'+(x.ok?E(x.okH):'')+'</td><td></td></tr>'; }).join(''); }).join('')+
     '<tr class="sec"><td colspan="6">Otras (anotar a mano: sector · tarea)</td></tr>'+new Array(6).join('<tr><td class="c">☐</td><td style="height:7mm"></td><td></td><td></td><td></td><td></td></tr>')+
     '</table><div style="margin-top:22px;display:flex;gap:40px"><div style="flex:1;border-top:1px solid #111;padding-top:3px">Firma encargado</div><div style="flex:1;border-top:1px solid #111;padding-top:3px">Controló</div></div>'+
     '<scr'+'ipt>setTimeout(function(){window.print()},400)<'+'/scr'+'ipt></body></html>';
