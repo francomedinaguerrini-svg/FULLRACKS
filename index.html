@@ -2,40 +2,260 @@
 <html lang="es">
 <head>
 <script>
-/* ═══ WMSStore — PUERTA ÚNICA DE ALMACENAMIENTO (etapa 1) ═══════════════════
-   Es la capa de más abajo: todas las demás (sincronización, aviso de memoria
-   llena, auditoría) se apoyan en esta. Hoy guarda en localStorage igual que
-   siempre (no cambia nada); en la etapa 2 esta capa pasa a IndexedDB y el resto
-   del WMS no se entera.
-   · Claves del WMS: wms_*, grupos_*, prod_*, zf_* (menos wms_sync_*, que son
-     internas de cada equipo). Las de otras apps del mismo sitio (cac_* de la
-     Mutual, tms_* de logística) NO son del WMS: no se exportan ni se migran.
+/* ═══ WMSStore — PUERTA ÚNICA DE ALMACENAMIENTO (etapa 2: IndexedDB) ══════════
+   Todas las capas del WMS (sincronización, aviso de memoria, auditoría) se apoyan
+   en esta. Los datos del WMS viven en IndexedDB (base "halpern_wms"), sin el
+   límite de 5 MB de localStorage. Sin servidor y sin tráfico de red.
+   · Claves del WMS: wms_*, grupos_*, prod_*, zf_* (menos wms_sync_*, internas de
+     cada equipo). Las de otras apps del mismo sitio (cac_* Mutual, tms_*
+     logística) siguen en localStorage y no se tocan.
+   · Al abrir: carga la base a memoria y RECIÉN AHÍ corre el resto de los scripts
+     (marcados type="text/wms-diferido"). Las lecturas salen de memoria (al
+     instante, como antes); las escrituras van a IndexedDB.
+   · Diario: cada escritura queda también en localStorage ("wmsstore_j:…") hasta
+     que IndexedDB confirma; si se cierra la pestaña o se corta la luz antes, al
+     volver a abrir se aplica. Nada se pierde.
+   · Primera vez: copia todo lo de localStorage a IndexedDB, verifica, baja un
+     respaldo (WMS_TODO_antes_de_IndexedDB_….json) y recién ahí lo borra de
+     localStorage.
+   · Varias pestañas en la misma PC se avisan los cambios (BroadcastChannel).
+   · Vuelta atrás (consola): WMSStore.volverALocalStorage()  /  WMSStore.pasarAIndexedDB()
    ═══════════════════════════════════════════════════════════════════════════ */
 window.WMSStore = (function(){
   var LS = window.localStorage, P = Storage.prototype;
-  // Backend actual: localStorage directo (se reemplaza en la etapa 2)
-  var backend = { get:P.getItem, set:P.setItem, remove:P.removeItem, nombre:'localStorage' };
+  var raw = { get:P.getItem, set:P.setItem, remove:P.removeItem, key:P.key,
+              len:Object.getOwnPropertyDescriptor(P,'length').get };
+  var FLAG = 'wmsstore_backend', J = 'wmsstore_j:', X = 'wmsstore_x:', INT = 'wmsstore_';
+  var DBNAME = 'halpern_wms';
   function esWMS(k){ k = String(k); return /^(wms_|grupos_|prod_|zf_)/.test(k) && k.indexOf('wms_sync_')!==0; }
-  function claves(){ var out = []; for(var i=0;i<LS.length;i++){ var k = LS.key(i); if(esWMS(k)) out.push(k); } return out; }
-  // Las capas de arriba toman ESTAS funciones como "lo de abajo"
-  P.getItem    = function(k){ return backend.get.call(this, k); };
-  P.setItem    = function(k, v){ return backend.set.call(this, k, v); };
-  P.removeItem = function(k){ return backend.remove.call(this, k); };
+  function rget(k){ return raw.get.call(LS, k); }
+  function rset(k, v){ return raw.set.call(LS, k, v); }
+  function rdel(k){ return raw.remove.call(LS, k); }
+  function rkeys(){ var n = raw.len.call(LS), out = []; for(var i=0;i<n;i++) out.push(raw.key.call(LS, i)); return out; }
+
+  var modo = rget(FLAG);                       // null = primera vez · 'idb' · 'ls' (vuelta atrás)
+  var usarIDB = !!window.indexedDB && modo!=='ls';
+  var cache = null;                            // Map clave → texto (solo con IndexedDB)
+  var db = null, estado = usarIDB ? 'cargando' : 'localStorage', error = '';
+  var pend = {}, seq = {}, flushT = null, ultimaEscritura = null, avisos = [];
+  var listaMemo = null;
+  var canal = null; try{ canal = new BroadcastChannel('halpern_wms_store'); }catch(e){}
+  var yo = Math.random().toString(36).slice(2);
+
+  // ── Capa sobre Storage.prototype (las de arriba la toman como "lo de abajo") ──
+  function enCache(st, k){ return cache && st===LS && esWMS(k); }
+  P.getItem = function(k){ if(enCache(this,k)) return cache.has(String(k)) ? cache.get(String(k)) : null; return raw.get.call(this, k); };
+  P.setItem = function(k, v){
+    if(!enCache(this,k)){ listaMemo = null; return raw.set.call(this, k, v); }
+    k = String(k); v = String(v);
+    if(!cache.has(k)) listaMemo = null;
+    cache.set(k, v); escribir(k, v); avisar(k, v);
+  };
+  P.removeItem = function(k){
+    if(!enCache(this,k)){ listaMemo = null; return raw.remove.call(this, k); }
+    k = String(k); if(!cache.has(k)) return;
+    cache.delete(k); listaMemo = null; escribir(k, null); avisar(k, null);
+  };
+  // localStorage.length / key(i) ven también lo que está en IndexedDB (exportar, memoria, sincronización)
+  function lista(){
+    if(listaMemo) return listaMemo;
+    var L = rkeys().filter(function(k){ return k.indexOf(INT)!==0 && !esWMS(k); });
+    cache.forEach(function(v, k){ L.push(k); });
+    return (listaMemo = L);
+  }
+  P.key = function(i){ if(cache && this===LS){ var L = lista(); return i<L.length ? L[i] : null; } return raw.key.call(this, i); };
+  try{ Object.defineProperty(P, 'length', { configurable:true, enumerable:true,
+    get:function(){ return (cache && this===LS) ? lista().length : raw.len.call(this); } }); }catch(e){}
+
+  // ── Escritura: diario en localStorage + IndexedDB en tandas ──
+  function escribir(k, v){
+    seq[k] = (seq[k]||0) + 1;
+    try{ if(v===null){ rdel(J+k); rset(X+k, '1'); } else { rdel(X+k); rset(J+k, v); } }catch(e){ /* sin lugar para el diario: igual va a IndexedDB */ }
+    pend[k] = {v:v, s:seq[k]};
+    if(!flushT) flushT = setTimeout(flush, 0);
+  }
+  function flush(){
+    flushT = null; if(!db) return;
+    var lote = pend; pend = {};
+    var ks = Object.keys(lote); if(!ks.length) return;
+    var tx;
+    try{
+      tx = db.transaction('kv', 'readwrite'); var st = tx.objectStore('kv');
+      ks.forEach(function(k){ if(lote[k].v===null) st.delete(k); else st.put(lote[k].v, k); });
+    }catch(e){ reintentar(lote, e); return; }
+    tx.oncomplete = function(){
+      ultimaEscritura = new Date();
+      ks.forEach(function(k){ if(seq[k]===lote[k].s){ try{ rdel(J+k); rdel(X+k); }catch(e){} } });
+    };
+    tx.onerror = tx.onabort = function(){ reintentar(lote, tx.error); };
+    try{ if(tx.commit) tx.commit(); }catch(e){}
+  }
+  function reintentar(lote, e){
+    error = String(e && (e.message||e.name) || e); console.warn('WMSStore: no se pudo guardar en IndexedDB, se reintenta', error);
+    Object.keys(lote).forEach(function(k){ if(!pend[k]) pend[k] = lote[k]; });
+    if(!flushT) flushT = setTimeout(flush, 2000);
+  }
+  window.addEventListener('pagehide', function(){ if(flushT){ clearTimeout(flushT); flush(); } });
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='hidden' && flushT){ clearTimeout(flushT); flush(); } });
+
+  // ── Otras pestañas del WMS en esta PC ──
+  function avisar(k, v){ if(canal) try{ canal.postMessage({de:yo, k:k, v:v}); }catch(e){} }
+  if(canal) canal.onmessage = function(ev){
+    var m = ev.data; if(!cache || !m || m.de===yo) return;
+    if(m.v===null) cache.delete(m.k); else cache.set(m.k, m.v);
+    listaMemo = null;
+  };
+
+  // ── Arranque ──
+  function req(r){ return new Promise(function(ok, mal){ r.onsuccess = function(){ ok(r.result); }; r.onerror = function(){ mal(r.error); }; }); }
+  function txFin(tx){ return new Promise(function(ok, mal){ tx.oncomplete = function(){ ok(); }; tx.onerror = tx.onabort = function(){ mal(tx.error||new Error('transacción abortada')); }; }); }
+  function abrir(){
+    return new Promise(function(ok, mal){
+      var r = indexedDB.open(DBNAME, 1);
+      r.onupgradeneeded = function(){ var d = r.result;
+        if(!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+        if(!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
+        if(!d.objectStoreNames.contains('huerfanas')) d.createObjectStore('huerfanas'); };
+      r.onsuccess = function(){ ok(r.result); }; r.onerror = function(){ mal(r.error); };
+      r.onblocked = function(){ mal(new Error('La base está bloqueada por otra pestaña: cerrá las otras pestañas del WMS')); };
+    });
+  }
+  function fechaArchivo(){ var f = new Date(), p = function(n){ return String(n).padStart(2,'0'); };
+    return f.getFullYear()+'-'+p(f.getMonth()+1)+'-'+p(f.getDate())+'_'+p(f.getHours())+p(f.getMinutes()); }
+  function bajar(nombre, obj){
+    try{ var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj)], {type:'application/json'}));
+      a.download = nombre; (document.body||document.documentElement).appendChild(a); a.click(); a.remove(); }catch(e){ console.warn('No se pudo bajar', nombre, e); }
+  }
+  function migrar(){
+    // Copia lo de localStorage → IndexedDB, verifica, baja respaldo y recién ahí borra de localStorage
+    var claves = rkeys().filter(esWMS), datos = {}, chars = 0;
+    claves.forEach(function(k){ datos[k] = rget(k); chars += datos[k].length; });
+    var tx = db.transaction(['kv','meta'], 'readwrite'), kv = tx.objectStore('kv');
+    kv.clear();
+    claves.forEach(function(k){ kv.put(datos[k], k); });
+    return txFin(tx).then(function(){
+      var t2 = db.transaction('kv'), s2 = t2.objectStore('kv');
+      return Promise.all([req(s2.getAllKeys()), req(s2.getAll())]);
+    }).then(function(r){
+      var n = r[0].length, c = r[1].reduce(function(a, v){ return a + v.length; }, 0);
+      if(n!==claves.length || c!==chars) throw new Error('verificación falló ('+n+'/'+claves.length+' claves, '+c+'/'+chars+' caracteres)');
+      if(claves.length) bajar('WMS_TODO_antes_de_IndexedDB_'+fechaArchivo()+'.json',
+        {formato:'WMS_TODO', fecha:new Date().toLocaleString('es-AR'), origen:location.host, nota:'Copia automática antes de pasar a IndexedDB', keys:datos});
+      var t3 = db.transaction('meta', 'readwrite');
+      t3.objectStore('meta').put({v:1, fecha:new Date().toISOString(), claves:n, caracteres:c}, 'migrado');
+      return txFin(t3);
+    }).then(function(){
+      rset(FLAG, 'idb');
+      claves.forEach(function(k){ rdel(k); });
+      if(claves.length) avisos.push('✅ Datos pasados a la nueva base (IndexedDB): '+claves.length+' grupos. Se bajó una copia de respaldo.');
+    });
+  }
+  function cargar(){
+    var t = db.transaction('kv'), s = t.objectStore('kv');
+    return Promise.all([req(s.getAllKeys()), req(s.getAll())]).then(function(r){
+      cache = new Map(); for(var i=0;i<r[0].length;i++) cache.set(r[0][i], r[1][i]);
+      // Diario: escrituras que no llegaron a confirmarse la última vez
+      var rep = 0;
+      rkeys().forEach(function(k){
+        if(k.indexOf(J)===0){ var kk = k.slice(J.length); cache.set(kk, rget(k)); pend[kk] = {v:cache.get(kk), s:(seq[kk]=1)}; rep++; }
+        else if(k.indexOf(X)===0){ var kx = k.slice(X.length); cache.delete(kx); pend[kx] = {v:null, s:(seq[kx]=1)}; rep++; }
+      });
+      if(rep){ console.log('WMSStore: se aplicaron '+rep+' escrituras pendientes del diario'); flush(); }
+      // Datos del WMS escritos en localStorage después de migrar (ej. una pestaña vieja abierta): se guardan aparte, sin pisar nada
+      var sueltas = rkeys().filter(esWMS);
+      if(sueltas.length){
+        var th = db.transaction('huerfanas', 'readwrite'), sh = th.objectStore('huerfanas'), cuando = new Date().toISOString();
+        sueltas.forEach(function(k){ sh.put({k:k, v:rget(k), fecha:cuando}, cuando+'|'+k); });
+        return txFin(th).then(function(){ sueltas.forEach(function(k){ rdel(k); });
+          avisos.push('⚠️ Había '+sueltas.length+' dato(s) guardados por una versión vieja del WMS. Quedaron aparte (no se mezclaron).'); });
+      }
+    });
+  }
+  var listoP;
+  if(!usarIDB){
+    listoP = Promise.resolve();
+  } else {
+    listoP = abrir().then(function(d){ db = d;
+      db.onversionchange = function(){ db.close(); };
+      return req(db.transaction('meta').objectStore('meta').get('migrado'));
+    }).then(function(m){
+      // Solo se migra si nunca se migró, o si se pidió a mano (pasarAIndexedDB). Si la marca de
+      // localStorage se perdió pero la base ya existe, NO se vuelve a migrar (vaciaría la base).
+      if(m && modo!=='migrar'){ if(modo!=='idb') rset(FLAG, 'idb'); return null; }
+      return migrar();
+    })
+      .then(cargar)
+      .then(function(){ estado = 'IndexedDB';
+        if(navigator.storage && navigator.storage.persist) navigator.storage.persist().then(function(ok){ WMSStore.persistente = ok; }).catch(function(){});
+      })
+      .catch(function(e){
+        // No se pudo usar IndexedDB: si los datos siguen en localStorage, se sigue con eso
+        error = String(e && (e.message||e) || e); cache = null; db = null; listaMemo = null;
+        estado = rget(FLAG)==='idb' ? 'ERROR' : 'localStorage';
+        console.error('WMSStore:', error);
+        if(estado==='ERROR') avisos.push('❌ No se pudo abrir la base del WMS ('+error+'). Cerrá las otras pestañas del WMS y recargá. No borres datos del sitio.');
+      });
+  }
+
+  // ── Correr el resto de los scripts del WMS cuando la página y los datos están listos ──
+  function correrDiferidos(){
+    var dAdd = document.addEventListener, wAdd = window.addEventListener, qDCL = [], qLoad = [];
+    var yaCargo = document.readyState==='complete';
+    document.addEventListener = function(t, f, o){ if(t==='DOMContentLoaded'){ qDCL.push(f); return; } return dAdd.call(document, t, f, o); };
+    window.addEventListener = function(t, f, o){ if(t==='DOMContentLoaded'){ qDCL.push(f); return; } if(t==='load' && yaCargo){ qLoad.push(f); return; } return wAdd.call(window, t, f, o); };
+    try{
+      Array.prototype.forEach.call(document.querySelectorAll('script[type="text/wms-diferido"]'), function(viejo){
+        var s = document.createElement('script'); s.text = viejo.text; viejo.parentNode.replaceChild(s, viejo);
+      });
+    } finally { delete document.addEventListener; delete window.addEventListener; }
+    var ev = function(n){ try{ return new Event(n); }catch(e){ return {type:n}; } };
+    qDCL.forEach(function(f){ try{ f.call(document, ev('DOMContentLoaded')); }catch(e){ setTimeout(function(){ throw e; }); } });
+    qLoad.forEach(function(f){ try{ f.call(window, ev('load')); }catch(e){ setTimeout(function(){ throw e; }); } });
+    if(avisos.length) setTimeout(function(){ avisos.forEach(function(a, i){ setTimeout(function(){
+      if(a.indexOf('❌')===0) alert(a); else if(typeof showToast==='function') showToast(a); else console.log(a); }, i*3500); }); }, 1500);
+  }
+  var domListo = new Promise(function(ok){ if(document.readyState!=='loading') ok(); else document.addEventListener('DOMContentLoaded', function(){ ok(); }); });
+  Promise.all([domListo, listoP]).then(correrDiferidos);
+
+  function uso(){
+    var wms = 0, otras = 0, diario = 0, ls = 0;
+    rkeys().forEach(function(k){ var n = k.length + (rget(k)||'').length; ls += n;
+      if(k.indexOf(INT)===0) diario += n; else if(esWMS(k)) wms += n; else otras += n; });
+    if(cache) cache.forEach(function(v, k){ wms += k.length + v.length; });
+    return { wms:wms, otras:otras, diario:diario, localStorage:ls, total:wms+otras };
+  }
   return {
-    version: 1,
-    backend: function(){ return backend.nombre; },
+    version: 2,
+    listo: listoP,
+    backend: function(){ return estado; },
+    esIDB: function(){ return !!cache; },
     esWMS: esWMS,
-    claves: claves,
-    // Uso del navegador: el límite (~5 M caracteres) es uno solo para TODO el sitio
-    uso: function(){
-      var wms = 0, otras = 0;
-      for(var i=0;i<LS.length;i++){ var k = LS.key(i), n = k.length + (backend.get.call(LS,k)||'').length; if(esWMS(k)) wms += n; else otras += n; }
-      return { wms:wms, otras:otras, total:wms+otras };
-    }
+    claves: function(){ if(cache){ var L = []; cache.forEach(function(v, k){ L.push(k); }); return L; } return rkeys().filter(esWMS); },
+    uso: uso,
+    info: function(){ return { estado:estado, error:error, pendientes:Object.keys(pend).length,
+      diario:rkeys().filter(function(k){ return k.indexOf(J)===0 || k.indexOf(X)===0; }).length,
+      ultimaEscritura:ultimaEscritura, persistente:WMSStore.persistente }; },
+    huerfanas: function(){ if(!db) return Promise.resolve([]); return req(db.transaction('huerfanas').objectStore('huerfanas').getAll()); },
+    // Datos internos (copia para deshacer, carpeta del backup diario, etc.). Solo con IndexedDB.
+    metaGet: function(k){ if(!db) return Promise.reject(new Error('sin IndexedDB')); return req(db.transaction('meta').objectStore('meta').get(k)); },
+    metaSet: function(k, v){ if(!db) return Promise.reject(new Error('sin IndexedDB')); var t = db.transaction('meta','readwrite'); t.objectStore('meta').put(v, k); return txFin(t); },
+    metaDel: function(k){ if(!db) return Promise.reject(new Error('sin IndexedDB')); var t = db.transaction('meta','readwrite'); t.objectStore('meta').delete(k); return txFin(t); },
+    // Vuelta atrás: copia todo de nuevo a localStorage (si entra) y deja de usar IndexedDB
+    volverALocalStorage: function(){
+      if(!cache) return 'Ya está en localStorage';
+      var u = uso(); if(u.wms + u.localStorage > 5000000) return 'No entra en localStorage ('+(u.wms/1e6).toFixed(2)+' MB del WMS). Bajá un Exportar TODO y limpiá antes.';
+      var hechas = [];
+      try{ cache.forEach(function(v, k){ rset(k, v); hechas.push(k); }); }
+      catch(e){ hechas.forEach(function(k){ rdel(k); }); return 'No entró: '+e.message; }
+      rkeys().forEach(function(k){ if(k.indexOf(J)===0 || k.indexOf(X)===0) rdel(k); });
+      rset(FLAG, 'ls'); location.reload(); return 'Listo';
+    },
+    pasarAIndexedDB: function(){ rset(FLAG, 'migrar'); location.reload(); return 'Listo'; },
+    persistente: null
   };
 })();
 </script>
-<script>
+<script type="text/wms-diferido">
 /* ═══ SINCRONIZACIÓN ENTRE MÁQUINAS (servidor local Halpern) ═══════════════
    Solo se activa si el WMS se abre desde el servidor local (http://IP:8080).
    Abierto desde GitHub Pages o como archivo: no hace NADA (funciona como siempre).
@@ -1263,7 +1483,7 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
       </div>
     </div>
     </details>
-    <script>
+    <script type="text/wms-diferido">
     // Copia los % de los indicadores a la línea resumida (se actualiza sola)
     (function(){
       function sync(){ [['cob-pct',1],['cob-stock-pct',2],['cob-rackocup-pct',3],['cob-pareto-pct',4]].forEach(function(p){
@@ -1979,7 +2199,7 @@ select{flex:1;padding:9px 8px;border:1px solid #d2d2d7;border-radius:10px;font-s
   </div>
 </div>
 
-<script>
+<script type="text/wms-diferido">
 /* lz-string 1.5.0 — (c) Pieroxy, MIT License — https://github.com/pieroxy/lz-string */
 var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=",n="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-$",e={};function t(r,o){if(!e[r]){e[r]={};for(var n=0;n<r.length;n++)e[r][r.charAt(n)]=n}return e[r][o]}var i={compressToBase64:function(r){if(null==r)return"";var n=i._compress(r,6,function(r){return o.charAt(r)});switch(n.length%4){default:case 0:return n;case 1:return n+"===";case 2:return n+"==";case 3:return n+"="}},decompressFromBase64:function(r){return null==r?"":""==r?null:i._decompress(r.length,32,function(n){return t(o,r.charAt(n))})},compressToUTF16:function(o){return null==o?"":i._compress(o,15,function(o){return r(o+32)})+" "},decompressFromUTF16:function(r){return null==r?"":""==r?null:i._decompress(r.length,16384,function(o){return r.charCodeAt(o)-32})},compressToUint8Array:function(r){for(var o=i.compress(r),n=new Uint8Array(2*o.length),e=0,t=o.length;e<t;e++){var s=o.charCodeAt(e);n[2*e]=s>>>8,n[2*e+1]=s%256}return n},decompressFromUint8Array:function(o){if(null==o)return i.decompress(o);for(var n=new Array(o.length/2),e=0,t=n.length;e<t;e++)n[e]=256*o[2*e]+o[2*e+1];var s=[];return n.forEach(function(o){s.push(r(o))}),i.decompress(s.join(""))},compressToEncodedURIComponent:function(r){return null==r?"":i._compress(r,6,function(r){return n.charAt(r)})},decompressFromEncodedURIComponent:function(r){return null==r?"":""==r?null:(r=r.replace(/ /g,"+"),i._decompress(r.length,32,function(o){return t(n,r.charAt(o))}))},compress:function(o){return i._compress(o,16,function(o){return r(o)})},_compress:function(r,o,n){if(null==r)return"";var e,t,i,s={},u={},a="",p="",c="",l=2,f=3,h=2,d=[],m=0,v=0;for(i=0;i<r.length;i+=1)if(a=r.charAt(i),Object.prototype.hasOwnProperty.call(s,a)||(s[a]=f++,u[a]=!0),p=c+a,Object.prototype.hasOwnProperty.call(s,p))c=p;else{if(Object.prototype.hasOwnProperty.call(u,c)){if(c.charCodeAt(0)<256){for(e=0;e<h;e++)m<<=1,v==o-1?(v=0,d.push(n(m)),m=0):v++;for(t=c.charCodeAt(0),e=0;e<8;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1}else{for(t=1,e=0;e<h;e++)m=m<<1|t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t=0;for(t=c.charCodeAt(0),e=0;e<16;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1}0==--l&&(l=Math.pow(2,h),h++),delete u[c]}else for(t=s[c],e=0;e<h;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1;0==--l&&(l=Math.pow(2,h),h++),s[p]=f++,c=String(a)}if(""!==c){if(Object.prototype.hasOwnProperty.call(u,c)){if(c.charCodeAt(0)<256){for(e=0;e<h;e++)m<<=1,v==o-1?(v=0,d.push(n(m)),m=0):v++;for(t=c.charCodeAt(0),e=0;e<8;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1}else{for(t=1,e=0;e<h;e++)m=m<<1|t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t=0;for(t=c.charCodeAt(0),e=0;e<16;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1}0==--l&&(l=Math.pow(2,h),h++),delete u[c]}else for(t=s[c],e=0;e<h;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1;0==--l&&(l=Math.pow(2,h),h++)}for(t=2,e=0;e<h;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1;for(;;){if(m<<=1,v==o-1){d.push(n(m));break}v++}return d.join("")},decompress:function(r){return null==r?"":""==r?null:i._decompress(r.length,32768,function(o){return r.charCodeAt(o)})},_decompress:function(o,n,e){var t,i,s,u,a,p,c,l=[],f=4,h=4,d=3,m="",v=[],g={val:e(0),position:n,index:1};for(t=0;t<3;t+=1)l[t]=t;for(s=0,a=Math.pow(2,2),p=1;p!=a;)u=g.val&g.position,g.position>>=1,0==g.position&&(g.position=n,g.val=e(g.index++)),s|=(u>0?1:0)*p,p<<=1;switch(s){case 0:for(s=0,a=Math.pow(2,8),p=1;p!=a;)u=g.val&g.position,g.position>>=1,0==g.position&&(g.position=n,g.val=e(g.index++)),s|=(u>0?1:0)*p,p<<=1;c=r(s);break;case 1:for(s=0,a=Math.pow(2,16),p=1;p!=a;)u=g.val&g.position,g.position>>=1,0==g.position&&(g.position=n,g.val=e(g.index++)),s|=(u>0?1:0)*p,p<<=1;c=r(s);break;case 2:return""}for(l[3]=c,i=c,v.push(c);;){if(g.index>o)return"";for(s=0,a=Math.pow(2,d),p=1;p!=a;)u=g.val&g.position,g.position>>=1,0==g.position&&(g.position=n,g.val=e(g.index++)),s|=(u>0?1:0)*p,p<<=1;switch(c=s){case 0:for(s=0,a=Math.pow(2,8),p=1;p!=a;)u=g.val&g.position,g.position>>=1,0==g.position&&(g.position=n,g.val=e(g.index++)),s|=(u>0?1:0)*p,p<<=1;l[h++]=r(s),c=h-1,f--;break;case 1:for(s=0,a=Math.pow(2,16),p=1;p!=a;)u=g.val&g.position,g.position>>=1,0==g.position&&(g.position=n,g.val=e(g.index++)),s|=(u>0?1:0)*p,p<<=1;l[h++]=r(s),c=h-1,f--;break;case 2:return v.join("")}if(0==f&&(f=Math.pow(2,d),d++),l[c])m=l[c];else{if(c!==h)return null;m=i+i.charAt(0)}v.push(m),l[h++]=i+m.charAt(0),i=m,0==--f&&(f=Math.pow(2,d),d++)}}};return i}();"function"==typeof define&&define.amd?define(function(){return LZString}):"undefined"!=typeof module&&null!=module?module.exports=LZString:"undefined"!=typeof angular&&null!=angular&&angular.module("LZString",[]).factory("LZString",function(){return LZString});
 /* ===== BASE DE DATOS LOCAL =====
@@ -2050,21 +2270,53 @@ function wmsBaseExportar(){
   a.download = 'WMS_base_'+f.getFullYear()+'-'+String(f.getMonth()+1).padStart(2,'0')+'-'+String(f.getDate()).padStart(2,'0')+'.json';
   document.body.appendChild(a); a.click(); a.remove();
 }
-// ── Mudanza: exportar / importar TODOS los datos del WMS de este navegador ──
-// (para pasar del WMS de GitHub al servidor local, o entre equipos)
+// ═══ BACKUP Y RESTAURACIÓN (etapa 3) ═════════════════════════════════════════
+// · Exportar TODO: archivo comprimido (.json.gz) con usuario y PC de origen en el nombre y adentro.
+// · Importar TODO: acepta .json (backups viejos) y .json.gz; antes de tocar nada muestra, por grupo,
+//   qué es nuevo, qué se reemplaza y qué ya está igual. Guarda lo que va a pisar para poder deshacer.
+// · Backup diario automático en una carpeta elegida (Chrome / Edge), guarda los últimos 30 por usuario.
+var WMS_AUTO_MAX = 30;
+function _bkPad(n){ return String(n).padStart(2,'0'); }
+function _bkFecha(f){ f = f||new Date(); return f.getFullYear()+'-'+_bkPad(f.getMonth()+1)+'-'+_bkPad(f.getDate())+'_'+_bkPad(f.getHours())+_bkPad(f.getMinutes()); }
+function _bkDia(f){ f = f||new Date(); return f.getFullYear()+'-'+_bkPad(f.getMonth()+1)+'-'+_bkPad(f.getDate()); }
+function _bkSlug(t){ return String(t||'sin-usuario').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,30) || 'sin-usuario'; }
+function wmsBackupObjeto(nota){
+  var keys = {}, n = 0;
+  for(var i=0;i<localStorage.length;i++){ var k = localStorage.key(i); if(WMSStore.esWMS(k)){ keys[k] = localStorage.getItem(k); n++; } }
+  var o = {formato:'WMS_TODO', version:3, fecha:new Date().toLocaleString('es-AR'), origen:location.host,
+    usuario:wmsUsuario()||'', equipo:wmsEquipo()||'', claves:n, keys:keys};
+  if(nota) o.nota = nota;
+  return o;
+}
+// Comprime con gzip (lo trae el navegador, sin librerías). Si no se puede, queda .json común.
+function wmsBackupBlob(obj){
+  var txt = JSON.stringify(obj);
+  if(typeof CompressionStream==='undefined') return Promise.resolve({blob:new Blob([txt],{type:'application/json'}), ext:'.json'});
+  var cs = new Blob([txt]).stream().pipeThrough(new CompressionStream('gzip'));
+  return new Response(cs).blob().then(function(b){ return {blob:new Blob([b],{type:'application/gzip'}), ext:'.json.gz'}; });
+}
+function wmsBackupNombre(pref){ return (pref||'WMS_backup_')+_bkSlug(wmsUsuario())+'_'+_bkFecha(); }
+function wmsBajarBlob(blob, nombre){
+  var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 60000);
+}
 function wmsExportarTodo(){
-  var keys = {};
-  for(var i=0;i<localStorage.length;i++){
-    var k = localStorage.key(i);
-    if(WMSStore.esWMS(k)) keys[k] = localStorage.getItem(k);   // incluye Productividad (prod_*) y ZF (zf_*)
-  }
-  var f = new Date(), pad = function(n){ return String(n).padStart(2,'0'); };
-  var blob = new Blob([JSON.stringify({formato:'WMS_TODO', fecha:f.toLocaleString('es-AR'), origen:location.host, keys:keys})], {type:'application/json'});
-  var a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'WMS_TODO_'+f.getFullYear()+'-'+pad(f.getMonth()+1)+'-'+pad(f.getDate())+'_'+pad(f.getHours())+pad(f.getMinutes())+'.json';
-  document.body.appendChild(a); a.click(); a.remove();
-  showToast && showToast('📦 Exportado: '+Object.keys(keys).length+' grupos de datos');
+  var o = wmsBackupObjeto();
+  return wmsBackupBlob(o).then(function(r){
+    wmsBajarBlob(r.blob, wmsBackupNombre()+r.ext);
+    showToast && showToast('📦 Backup bajado: '+o.claves+' grupos de datos ('+(r.blob.size/1e6).toLocaleString('es-AR',{maximumFractionDigits:2})+' MB)');
+  });
+}
+// Lee un backup: .json común o .json.gz (se detecta por el contenido, no por el nombre)
+function wmsLeerBackup(file){
+  return file.arrayBuffer().then(function(buf){
+    var b = new Uint8Array(buf);
+    if(b.length>2 && b[0]===0x1f && b[1]===0x8b){
+      if(typeof DecompressionStream==='undefined') throw new Error('Este navegador no puede abrir backups comprimidos');
+      return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    }
+    return new TextDecoder('utf-8').decode(b);
+  }).then(function(t){ return JSON.parse(t); });
 }
 // Grupos de datos (para importar solo una parte: ej. el de RRHH importa solo RRHH)
 var WMS_GRUPOS_DATOS = [
@@ -2079,53 +2331,178 @@ var WMS_GRUPOS_DATOS = [
   ['otros',  '🧩 Otros (pensamiento, ajustes varios)',            function(){ return true; }]
 ];
 function wmsGrupoDe(k){ for(var i=0;i<WMS_GRUPOS_DATOS.length;i++){ if(WMS_GRUPOS_DATOS[i][2](k)) return WMS_GRUPOS_DATOS[i][0]; } return 'otros'; }
+function _bkCuantos(v){ try{ var j = JSON.parse(v); if(Array.isArray(j)) return j.length+' reg.'; if(j && typeof j==='object') return Object.keys(j).length+' reg.'; }catch(e){} return (String(v).length/1000).toFixed(0)+' K'; }
+function _bkEsc(t){ return String(t==null?'':t).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function wmsImportarTodo(file){
   if(!file) return;
-  var rd = new FileReader();
-  rd.onload = function(e){
-    var o = null; try{ o = JSON.parse(String(e.target.result||'')); }catch(err){}
-    if(!o || o.formato!=='WMS_TODO' || !o.keys){ alert('Ese archivo no es una exportación completa del WMS (WMS_TODO_….json).'); return; }
-    var porGrupo = {};
-    Object.keys(o.keys).forEach(function(k){ var g = wmsGrupoDe(k); (porGrupo[g] = porGrupo[g]||[]).push(k); });
+  wmsLeerBackup(file).then(function(o){
+    if(!o || o.formato!=='WMS_TODO' || !o.keys){ alert('Ese archivo no es un backup del WMS (WMS_backup_… o WMS_TODO_…).'); return; }
+    // Qué cambia, grupo por grupo
+    var G = {};
+    Object.keys(o.keys).forEach(function(k){
+      if(!WMSStore.esWMS(k)) return;
+      var g = wmsGrupoDe(k), act = localStorage.getItem(k), x = G[g] = G[g] || {nuevas:[], reemp:[], iguales:[]};
+      if(act===null) x.nuevas.push(k); else if(act===o.keys[k]) x.iguales.push(k); else x.reemp.push(k);
+    });
     var sinBase = typeof __BASE==='undefined' || !__BASE;
+    var yo = wmsUsuario()||'', deOtro = !o.usuario || o.usuario!==yo;
     var bg = document.createElement('div');
     bg.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;font-family:-apple-system,Segoe UI,Arial,sans-serif';
-    bg.innerHTML = '<div style="background:#fff;border-radius:16px;padding:20px;max-width:460px;width:100%;max-height:90vh;overflow:auto">'+
-      '<div style="font-weight:800;font-size:17px">📥 Importar datos</div>'+
-      '<div style="font-size:12px;color:#6e6e73;margin:4px 0 12px">Archivo del '+(o.fecha||'—')+'. Elegí qué partes traer: lo que marques <b>reemplaza</b> esa parte'+(window.wmsSync?' en el servidor (todas las máquinas)':'')+'; lo que no marques queda como está.</div>'+
-      WMS_GRUPOS_DATOS.filter(function(g){ return porGrupo[g[0]]; }).map(function(g){
-        var on = sinBase || g[0]!=='base';
-        return '<label style="display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid #e5e5ea;border-radius:10px;margin-bottom:6px;cursor:pointer;font-size:14px">'+
-          '<input type="checkbox" class="imp-grp" value="'+g[0]+'" '+(on?'checked':'')+' style="width:18px;height:18px">'+
-          '<span style="flex:1">'+g[1]+'</span><span style="font-size:11px;color:#86868b">'+porGrupo[g[0]].length+'</span></label>';
-      }).join('')+
-      '<div style="display:flex;gap:8px;margin-top:12px">'+
-      '<button id="imp-ok" style="flex:1;padding:12px;border:none;border-radius:10px;background:#0071e3;color:#fff;font-weight:700;font-size:14px;cursor:pointer">Importar lo marcado</button>'+
+    var filas = WMS_GRUPOS_DATOS.filter(function(g){ return G[g[0]]; }).map(function(g){
+      var x = G[g[0]], cambia = x.nuevas.length + x.reemp.length;
+      // Por defecto: tu propio backup → todo menos la base; de otra PC o sin dato de origen → nada marcado
+      var on = cambia>0 && (sinBase || (!deOtro && g[0]!=='base'));
+      var res = [x.nuevas.length?'<b style="color:#1f7a3a">'+x.nuevas.length+' nuevas</b>':'', x.reemp.length?'<b style="color:#b25000">'+x.reemp.length+' se reemplazan</b>':'', x.iguales.length?x.iguales.length+' iguales':''].filter(Boolean).join(' · ');
+      var det = x.reemp.slice(0,60).map(function(k){ return '<div>🔁 '+_bkEsc(k)+': '+_bkCuantos(localStorage.getItem(k))+' → '+_bkCuantos(o.keys[k])+'</div>'; }).join('')+
+        x.nuevas.slice(0,60).map(function(k){ return '<div>🆕 '+_bkEsc(k)+': '+_bkCuantos(o.keys[k])+'</div>'; }).join('')+
+        (x.reemp.length+x.nuevas.length>120?'<div>…</div>':'');
+      return '<div style="border:1px solid #e5e5ea;border-radius:10px;margin-bottom:6px">'+
+        '<label style="display:flex;align-items:center;gap:10px;padding:9px 10px;cursor:'+(cambia?'pointer':'default')+';font-size:14px">'+
+        '<input type="checkbox" class="imp-grp" value="'+g[0]+'" '+(on?'checked':'')+(cambia?'':' disabled')+' style="width:18px;height:18px">'+
+        '<span style="flex:1">'+g[1]+'<br><span style="font-size:11.5px;color:#6e6e73">'+(res||'—')+'</span></span></label>'+
+        (cambia?'<details style="padding:0 10px 8px 38px;font-size:11.5px;color:#3a3a3c"><summary style="cursor:pointer;color:#0071e3">ver qué cambia</summary><div style="max-height:160px;overflow:auto;font-family:monospace;margin-top:4px">'+det+'</div></details>':'')+'</div>';
+    }).join('');
+    bg.innerHTML = '<div style="background:#fff;border-radius:16px;padding:20px;max-width:520px;width:100%;max-height:90vh;overflow:auto">'+
+      '<div style="font-weight:800;font-size:17px">📥 Importar backup</div>'+
+      '<div style="font-size:12.5px;color:#3a3a3c;margin:6px 0 4px">Archivo: <b>'+_bkEsc(file.name)+'</b><br>Del '+_bkEsc(o.fecha||'—')+' · usuario <b>'+_bkEsc(o.usuario||'desconocido (backup viejo)')+'</b>'+(o.equipo?' · PC '+_bkEsc(o.equipo):'')+'</div>'+
+      (deOtro?'<div style="background:#fff6e5;border:1px solid #f5d9a6;border-radius:10px;padding:8px 10px;font-size:12.5px;margin:8px 0">⚠️ '+(o.usuario?'Este backup es de <b>'+_bkEsc(o.usuario)+'</b>, no tuyo.':'No se sabe de qué PC es este backup.')+' No hay nada marcado: tildá solo lo que quieras traer.</div>':'')+
+      '<div style="font-size:12px;color:#6e6e73;margin:6px 0 10px">Lo que marques <b>reemplaza</b> esa parte en esta PC'+(window.wmsSync?' y en el servidor (todas las máquinas)':'')+'. Lo que no marques queda como está. Antes de importar se guarda lo actual para poder <b>deshacer</b>.</div>'+
+      filas+
+      '<div style="display:flex;gap:8px;margin-top:12px"><button id="imp-ok" style="flex:1;padding:12px;border:none;border-radius:10px;background:#0071e3;color:#fff;font-weight:700;font-size:14px;cursor:pointer">Importar lo marcado</button>'+
       '<button id="imp-no" style="padding:12px 16px;border:none;border-radius:10px;background:#f5f5f7;font-size:14px;cursor:pointer">Cancelar</button></div></div>';
     document.body.appendChild(bg);
     bg.querySelector('#imp-no').onclick = function(){ bg.remove(); };
     bg.querySelector('#imp-ok').onclick = function(){
       var grupos = Array.prototype.map.call(bg.querySelectorAll('.imp-grp:checked'), function(c){ return c.value; });
       if(!grupos.length){ alert('No marcaste nada.'); return; }
-      if(sinBase && grupos.indexOf('base')<0 && !porGrupo.base){ /* sin base y el archivo no la trae */ }
-      var claves = [].concat.apply([], grupos.map(function(g){ return porGrupo[g]||[]; }));
+      var claves = [].concat.apply([], grupos.map(function(g){ return G[g].nuevas.concat(G[g].reemp); }));
+      var nombres = grupos.map(function(g){ return WMS_GRUPOS_DATOS.filter(function(x){ return x[0]===g; })[0][1]; });
+      if(!confirm('Se van a importar '+claves.length+' grupos de datos de:\n• '+nombres.join('\n• ')+'\n\nLo que se pisa se guarda para poder deshacer. ¿Seguir?')) return;
       bg.remove();
-      var set = Storage.prototype._wmsSet || Storage.prototype.setItem;
-      var err = 0;
-      claves.forEach(function(k){ try{ set.call(localStorage, k, o.keys[k]); }catch(x){ err++; } });
-      var t0 = Date.now();
-      (function esperar(){
-        var pend = window.wmsSync ? window.wmsSync.estado().pendientes.length : 0;
-        if(pend && Date.now()-t0 < 30000){ setTimeout(esperar, 500); return; }
-        alert('✅ Importado: '+grupos.length+' parte(s), '+(claves.length-err)+' de '+claves.length+' grupos de datos'+(err?' — '+err+' no entraron por espacio':'')+(pend?'\n⚠️ Quedaron '+pend+' sin subir al servidor; se suben solos al reconectar.':'')+'\nSe va a recargar.');
-        location.reload();
-      })();
+      // Copia para deshacer: el valor actual de cada clave que se toca (null = no existía)
+      var previo = {}; claves.forEach(function(k){ previo[k] = localStorage.getItem(k); });
+      var copia = {fecha:new Date().toLocaleString('es-AR'), archivo:file.name, de:o.usuario||'', grupos:nombres, previo:previo};
+      var guardarCopia = WMSStore.esIDB() ? WMSStore.metaSet('deshacer', copia).catch(function(){ return false; }) : Promise.resolve(false);
+      guardarCopia.then(function(ok){
+        if(ok===false) wmsBackupBlob({formato:'WMS_TODO', version:3, fecha:copia.fecha, nota:'Copia antes de importar '+file.name, keys:Object.keys(previo).reduce(function(a,k){ if(previo[k]!==null) a[k]=previo[k]; return a; },{})})
+          .then(function(r){ wmsBajarBlob(r.blob, wmsBackupNombre('WMS_antes_de_importar_')+r.ext); });
+        var set = Storage.prototype._wmsSet || Storage.prototype.setItem, err = 0;
+        claves.forEach(function(k){ try{ set.call(localStorage, k, o.keys[k]); }catch(x){ err++; } });
+        if(typeof auditar==='function'){ auditar('Importó backup', file.name+' ('+(o.usuario||'origen desconocido')+'): '+nombres.join(', '), 'Backup'); try{ auditFlush(); }catch(e){} }
+        var t0 = Date.now();
+        (function esperar(){
+          var pend = window.wmsSync ? window.wmsSync.estado().pendientes.length : 0;
+          if(pend && Date.now()-t0 < 30000){ setTimeout(esperar, 500); return; }
+          alert('✅ Importado: '+(claves.length-err)+' de '+claves.length+' grupos de datos'+(err?' — '+err+' no entraron':'')+(pend?'\n⚠️ Quedaron '+pend+' sin subir al servidor; se suben solos al reconectar.':'')+'\n\nSi algo no quedó bien: 💾 Archivo base → ↩️ Deshacer última importación.\nSe va a recargar.');
+          location.reload();
+        })();
+      });
     };
-  };
-  rd.readAsText(file);
+  }).catch(function(e){ alert('No se pudo leer el archivo: '+(e&&e.message||e)); });
 }
+function wmsDeshacerImport(){
+  WMSStore.metaGet('deshacer').then(function(c){
+    if(!c){ alert('No hay ninguna importación para deshacer.'); return; }
+    var ks = Object.keys(c.previo||{});
+    if(!confirm('¿Deshacer la importación de '+c.archivo+' ('+c.fecha+')?\n\nVuelven a como estaban '+ks.length+' grupos de datos:\n• '+(c.grupos||[]).join('\n• ')+
+      '\n\nOjo: lo que hayas cambiado en esas partes DESPUÉS de importar también se pierde.')) return;
+    var set = Storage.prototype._wmsSet || Storage.prototype.setItem, rem = Storage.prototype._wmsRemove || Storage.prototype.removeItem;
+    ks.forEach(function(k){ try{ if(c.previo[k]===null) rem.call(localStorage, k); else set.call(localStorage, k, c.previo[k]); }catch(e){} });
+    if(typeof auditar==='function'){ auditar('Deshizo importación', c.archivo, 'Backup'); try{ auditFlush(); }catch(e){} }
+    WMSStore.metaDel('deshacer').then(function(){ alert('↩️ Listo: quedó como antes de importar '+c.archivo+'.\nSe va a recargar.'); location.reload(); });
+  });
+}
+// ── Backup diario automático en una carpeta (File System Access: Chrome / Edge) ──
+function wmsAutoBackupSoportado(){ return !!window.showDirectoryPicker && WMSStore.esIDB(); }
+function wmsAutoBackupElegir(){
+  if(!wmsAutoBackupSoportado()){ alert('El backup automático en carpeta funciona en Chrome o Edge (en PC).'); return; }
+  window.showDirectoryPicker({id:'wms-backup', mode:'readwrite'}).then(function(h){
+    return WMSStore.metaSet('carpetaBackup', h).then(function(){ return wmsAutoBackupHacer(true, true); });
+  }).then(function(r){ if(r) showToast('💾 '+r); wmsBaseModalRefrescar(); }).catch(function(e){ if(e && e.name!=='AbortError') alert('No se pudo usar esa carpeta: '+e.message); });
+}
+function wmsAutoBackupQuitar(){
+  if(!confirm('¿Dejar de hacer el backup diario en la carpeta? Los archivos que ya están ahí no se borran.')) return;
+  WMSStore.metaDel('carpetaBackup').then(function(){ showToast('Backup diario desactivado'); wmsBaseModalRefrescar(); });
+}
+// forzar: aunque ya se haya hecho hoy · conGesto: viene de un clic (puede pedir permiso a la carpeta)
+function wmsAutoBackupHacer(forzar, conGesto){
+  if(!wmsAutoBackupSoportado()) return Promise.resolve(null);
+  var h, hoy = _bkDia();
+  return WMSStore.metaGet('carpetaBackup').then(function(x){ h = x; if(!h) return null;
+    return WMSStore.metaGet('ultimoBackupAuto').then(function(u){
+      if(!forzar && u && u.dia===hoy) return null;
+      return h.queryPermission({mode:'readwrite'}).then(function(p){
+        if(p==='granted') return p;
+        if(!conGesto){ wmsAutoBackupAviso(); return 'pendiente'; }
+        return h.requestPermission({mode:'readwrite'});
+      }).then(function(p){
+        if(p==='pendiente') return null;
+        if(p!=='granted') throw new Error('sin permiso para escribir en la carpeta');
+        var nombre = wmsBackupNombre('WMS_backup_auto_');
+        return wmsBackupBlob(wmsBackupObjeto('Backup diario automático')).then(function(r){
+          nombre += r.ext;
+          return h.getFileHandle(nombre, {create:true}).then(function(fh){ return fh.createWritable(); })
+            .then(function(w){ return w.write(r.blob).then(function(){ return w.close(); }); });
+        }).then(function(){ return wmsAutoBackupPodar(h); }).then(function(){
+          var q = document.getElementById('wms-bk-aviso'); if(q) q.remove();
+          return WMSStore.metaSet('ultimoBackupAuto', {dia:hoy, hora:new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}), archivo:nombre, carpeta:h.name})
+            .then(function(){ return 'Backup del día guardado en "'+h.name+'"'; });
+        });
+      });
+    });
+  }).catch(function(e){ console.warn('Backup automático:', e); if(conGesto) alert('No se pudo hacer el backup en la carpeta: '+(e&&e.message||e)); return null; });
+}
+// Deja los últimos WMS_AUTO_MAX backups automáticos de ESTE usuario (la carpeta puede ser compartida)
+function wmsAutoBackupPodar(h){
+  var pref = 'WMS_backup_auto_'+_bkSlug(wmsUsuario())+'_', L = [];
+  if(!h.values) return Promise.resolve();
+  var it = h.values();
+  function sig(){ return it.next().then(function(r){ if(r.done) return; if(r.value.kind==='file' && r.value.name.indexOf(pref)===0) L.push(r.value.name); return sig(); }); }
+  return sig().then(function(){
+    L.sort(); var sobran = L.slice(0, Math.max(0, L.length-WMS_AUTO_MAX));
+    return Promise.all(sobran.map(function(n){ return h.removeEntry(n).catch(function(){}); }));
+  });
+}
+function wmsAutoBackupAviso(){
+  if(document.getElementById('wms-bk-aviso')) return;
+  var d = document.createElement('div'); d.id = 'wms-bk-aviso';
+  d.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:8000;background:#1d1d1f;color:#fff;border-radius:12px;padding:10px 12px;font-size:13px;display:flex;gap:10px;align-items:center;box-shadow:0 4px 16px rgba(0,0,0,.25);font-family:-apple-system,Segoe UI,Arial,sans-serif';
+  d.innerHTML = '💾 Backup del día pendiente <button style="padding:6px 10px;border:none;border-radius:8px;background:#34c759;color:#fff;font-weight:700;cursor:pointer">Hacer backup</button><button title="Más tarde" style="border:none;background:none;color:#aaa;cursor:pointer;font-size:16px">×</button>';
+  d.children[0].onclick = function(){ wmsAutoBackupHacer(false, true).then(function(r){ if(r) showToast('💾 '+r); }); };
+  d.children[1].onclick = function(){ d.remove(); };
+  document.body.appendChild(d);
+}
+window.addEventListener('load', function(){
+  setTimeout(function(){ wmsAutoBackupHacer(false, false); }, 8000);
+  setInterval(function(){ wmsAutoBackupHacer(false, false); }, 60*60*1000);
+});
+// Sección "Backup" del modal 💾 Archivo base (se completa sola con el estado actual)
+function wmsBackupSeccion(cont){
+  if(!cont) return;
+  var idb = WMSStore.esIDB();
+  Promise.all([idb?WMSStore.metaGet('deshacer').catch(function(){return null;}):null, idb?WMSStore.metaGet('carpetaBackup').catch(function(){return null;}):null, idb?WMSStore.metaGet('ultimoBackupAuto').catch(function(){return null;}):null])
+  .then(function(r){
+    var des = r[0], h = r[1], u = r[2], btn = 'width:100%;margin-top:8px;padding:10px;border:1px solid #d2d2d7;border-radius:10px;background:#fff;font-size:13.5px;cursor:pointer';
+    var html = '';
+    if(des) html += '<button id="bk-deshacer" style="'+btn+';border-color:#f5d9a6;background:#fff9ef">↩️ Deshacer última importación<br><span style="font-size:11.5px;color:#6e6e73">'+_bkEsc(des.archivo)+' · '+_bkEsc(des.fecha)+'</span></button>';
+    if(wmsAutoBackupSoportado()){
+      html += '<div style="margin-top:14px;font-weight:700;font-size:14px">🗓️ Backup diario automático</div>';
+      if(h) html += '<div style="font-size:12px;color:#3a3a3c;margin:4px 0">Carpeta: <b>'+_bkEsc(h.name)+'</b> · '+(u?'último: '+_bkEsc(u.dia.split('-').reverse().join('/'))+' '+_bkEsc(u.hora):'todavía ninguno')+'<br><span style="color:#6e6e73">Uno por día al abrir el WMS · se guardan los últimos '+WMS_AUTO_MAX+'.</span></div>'+
+        '<div style="display:flex;gap:6px"><button id="bk-ahora" style="'+btn+'">💾 Hacer backup ahora</button><button id="bk-cambiar" style="'+btn+'">📁 Cambiar carpeta</button></div>'+
+        '<button id="bk-quitar" style="'+btn+';border:none;color:#6e6e73;margin-top:2px">Desactivar backup diario</button>';
+      else html += '<div style="font-size:12px;color:#6e6e73;margin:4px 0">Elegí una carpeta (de esta PC o de la red) y el WMS deja ahí una copia por día.</div><button id="bk-elegir" style="'+btn+'">📁 Elegir carpeta</button>';
+    }
+    cont.innerHTML = html;
+    var on = function(id, f){ var b = cont.querySelector('#'+id); if(b) b.onclick = f; };
+    on('bk-deshacer', wmsDeshacerImport); on('bk-elegir', wmsAutoBackupElegir); on('bk-cambiar', wmsAutoBackupElegir); on('bk-quitar', wmsAutoBackupQuitar);
+    on('bk-ahora', function(){ wmsAutoBackupHacer(true, true).then(function(x){ if(x) showToast('💾 '+x); wmsBackupSeccion(cont); }); });
+  });
+}
+function wmsBaseModalRefrescar(){ wmsBackupSeccion(document.getElementById('wb-backup-sec')); }
 function wmsBaseModal(){
   var u = wmsUsoStorage(), pct = Math.min(100, Math.round(u.total*100/5200000));
+  // Con IndexedDB el límite de 5 MB ya no aplica a los datos del WMS: se muestra solo lo que queda en localStorage
+  if(window.WMSStore && WMSStore.esIDB()){ var _u2 = WMSStore.uso(); u.total = _u2.localStorage; pct = Math.min(100, Math.round(u.total*100/5200000)); }
   var bg = document.createElement('div');
   bg.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:5000;display:flex;align-items:center;justify-content:center;padding:16px';
   bg.innerHTML = '<div style="background:#fff;border-radius:16px;padding:20px;max-width:440px;width:100%;max-height:90vh;overflow:auto;font-family:-apple-system,Segoe UI,Arial,sans-serif">'+
@@ -2134,12 +2511,13 @@ function wmsBaseModal(){
     '<button id="wb-exp" style="width:100%;padding:12px;border:none;border-radius:10px;background:#34c759;color:#fff;font-weight:700;font-size:15px;cursor:pointer">📤 Exportar base</button>'+
     '<button id="wb-imp" style="width:100%;margin-top:8px;padding:12px;border:1px solid #d2d2d7;border-radius:10px;background:#fff;font-size:14px;cursor:pointer">📥 Cargar otra base</button>'+
     '<input type="file" id="wb-file" accept=".json,application/json" style="display:none">'+
-    '<div style="margin-top:14px;font-weight:700;font-size:14px">📦 Mudanza (todos los datos)</div>'+
-    '<div style="font-size:12px;color:#6e6e73;margin:4px 0 8px">Para pasar todo (tránsitos, racks, diferencias, etc.) de un lugar a otro, por ejemplo del WMS de GitHub al servidor local.</div>'+
+    '<div style="margin-top:14px;font-weight:700;font-size:14px">📦 Backup (todos los datos)</div>'+
+    '<div style="font-size:12px;color:#6e6e73;margin:4px 0 8px">Bajá una copia de todo (tránsitos, racks, productividad, etc.) o traé datos de otra PC. Al importar te muestra qué cambia y se puede deshacer.</div>'+
     '<button id="wb-todo-exp" style="width:100%;padding:11px;border:none;border-radius:10px;background:#0071e3;color:#fff;font-weight:700;font-size:14px;cursor:pointer">📦 Exportar TODO</button>'+
     '<button id="wb-todo-imp" style="width:100%;margin-top:8px;padding:11px;border:1px solid #d2d2d7;border-radius:10px;background:#fff;font-size:14px;cursor:pointer">📥 Importar TODO</button>'+
-    '<input type="file" id="wb-todo-file" accept=".json,application/json" style="display:none">'+
-    '<div style="margin-top:16px;font-weight:700;font-size:14px">🧠 Memoria del navegador: '+wmsKB(u.total)+' de ~5 M ('+pct+'%)</div>'+
+    '<input type="file" id="wb-todo-file" accept=".json,.gz,application/json,application/gzip" style="display:none">'+
+    '<div id="wb-backup-sec"></div>'+
+    '<div style="margin-top:16px;font-weight:700;font-size:14px">'+(window.WMSStore&&WMSStore.esIDB()?'📦 Datos del WMS en IndexedDB: '+wmsKB(WMSStore.uso().wms)+' (sin límite de 5 M)<br><span style="font-weight:400;font-size:12px">localStorage: '+wmsKB(u.total)+' de ~5 M ('+pct+'%)</span>':'🧠 Memoria del navegador: '+wmsKB(u.total)+' de ~5 M ('+pct+'%)')+'</div>'+
     '<div style="height:8px;background:#e5e5ea;border-radius:4px;margin-top:6px;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:'+(pct>85?'#ff3b30':(pct>65?'#ff9500':'#34c759'))+'"></div></div>'+
     '<div style="font-size:12px;color:#3a3a3c;margin-top:8px;font-family:monospace">'+u.items.slice(0,10).map(function(x){ return x.k+' — '+wmsKB(x.n); }).join('<br>')+'</div>'+
     '<button id="wb-cerrar" style="width:100%;margin-top:12px;padding:10px;border:none;background:none;color:#6e6e73;cursor:pointer">Cerrar</button></div>';
@@ -2149,7 +2527,8 @@ function wmsBaseModal(){
   bg.querySelector('#wb-file').onchange = function(){ wmsBaseLeerArchivo(this.files[0]); };
   bg.querySelector('#wb-todo-exp').onclick = wmsExportarTodo;
   bg.querySelector('#wb-todo-imp').onclick = function(){ bg.querySelector('#wb-todo-file').click(); };
-  bg.querySelector('#wb-todo-file').onchange = function(){ wmsImportarTodo(this.files[0]); };
+  bg.querySelector('#wb-todo-file').onchange = function(){ wmsImportarTodo(this.files[0]); this.value=''; };
+  wmsBackupSeccion(bg.querySelector('#wb-backup-sec'));
   bg.querySelector('#wb-cerrar').onclick = function(){ bg.remove(); };
   bg.addEventListener('click', function(e){ if(e.target===bg) bg.remove(); });
 }
@@ -2164,7 +2543,10 @@ function wmsMemoria(){
   var tot=0, L=[];
   for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i), v=localStorage.getItem(k)||''; var n=k.length+v.length; tot+=n; L.push({k:k, n:n}); }
   L.sort(function(a,b){ return b.n-a.n; });
-  return {tot:tot, L:L, pct:tot/WMS_MEM_LIMITE*100};
+  var r = {tot:tot, L:L, pct:tot/WMS_MEM_LIMITE*100, lim:tot};
+  // Con IndexedDB, los datos del WMS no cuentan para el límite de 5 MB: el % es solo de localStorage
+  if(window.WMSStore && WMSStore.esIDB()){ var u = WMSStore.uso(); r.idb = true; r.wms = u.wms; r.lim = u.localStorage; r.pct = u.localStorage/WMS_MEM_LIMITE*100; }
+  return r;
 }
 function wmsLimpiarPunteras(){
   if(!confirm('¿Borrar los datos viejos de punteras? El módulo ya no existe; lo que había se pasó a bloques.')) return;
@@ -2213,10 +2595,14 @@ function wmsVerMemoria(){
   bg.onclick=function(e){ if(e.target===bg) bg.remove(); };
   bg.innerHTML='<div style="background:#fff;border-radius:16px;padding:18px;max-width:560px;width:100%">'+
     '<div style="display:flex;align-items:center;margin-bottom:12px"><b style="font-size:17px">💾 Memoria usada en esta PC</b><button onclick="this.closest(\'#wms-mem-modal\').remove()" style="margin-left:auto;padding:6px 12px;border:none;border-radius:8px;background:#1d1d1f;color:#fff;cursor:pointer">Cerrar</button></div>'+
-    '<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span>Usado <b>'+mb(M.tot)+'</b> de ~'+mb(WMS_MEM_LIMITE)+'</span><b style="color:'+col+'">'+M.pct.toFixed(0)+'%</b></div>'+
+    (M.idb?(function(){ var i=WMSStore.info();
+      return '<div style="background:#f0f7f2;border:1px solid #cfe6d6;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13px">📦 <b>Datos del WMS en la base del navegador (IndexedDB): '+mb(M.wms)+'</b><br>'+
+        '<span style="font-size:12px;color:#3a3a3c">Ya no tienen el límite de 5 MB. '+(i.pendientes||i.diario?'Guardando…':'Todo guardado')+(i.ultimaEscritura?' · último guardado '+i.ultimaEscritura.toLocaleTimeString('es-AR'):'')+'</span></div>'+
+        '<div style="font-size:12px;font-weight:600;color:#6e6e73;margin-bottom:4px">localStorage (otras apps de este sitio + cambios en curso)</div>'; })():(WMSStore.backend()==='ERROR'?'<div style="background:#fbeaea;border-radius:10px;padding:10px;margin-bottom:10px;font-size:13px">❌ No se pudo abrir la base del WMS. Cerrá las otras pestañas del WMS y recargá. <b>No borres datos del sitio.</b></div>':''))+
+    '<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span>Usado <b>'+mb(M.lim)+'</b> de ~'+mb(WMS_MEM_LIMITE)+'</span><b style="color:'+col+'">'+M.pct.toFixed(0)+'%</b></div>'+
     '<div style="height:12px;background:#f2f2f7;border-radius:6px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,M.pct)+'%;background:'+col+'"></div></div>'+
-    (function(){ var u=WMSStore.uso(); return u.otras?'<div style="font-size:12px;color:#6e6e73;margin-top:6px">WMS: <b style="color:#1d1d1f">'+mb(u.wms)+'</b> · otras apps de este sitio (Mutual, logística): <b style="color:#1d1d1f">'+mb(u.otras)+'</b> — comparten el mismo límite</div>':''; })()+
-    '<div style="font-size:12px;color:#6e6e73;margin:6px 0 12px">Libre: <b style="color:#1d1d1f">'+mb(Math.max(0,WMS_MEM_LIMITE-M.tot))+'</b>'+(M.pct>=85?' · ⚠️ queda poco: conviene bajar un respaldo y achicar lo más grande':'')+'</div>'+
+    (function(){ var u=WMSStore.uso(); return (u.otras&&!M.idb)?'<div style="font-size:12px;color:#6e6e73;margin-top:6px">WMS: <b style="color:#1d1d1f">'+mb(u.wms)+'</b> · otras apps de este sitio (Mutual, logística): <b style="color:#1d1d1f">'+mb(u.otras)+'</b> — comparten el mismo límite</div>':''; })()+
+    '<div style="font-size:12px;color:#6e6e73;margin:6px 0 12px">Libre: <b style="color:#1d1d1f">'+mb(Math.max(0,WMS_MEM_LIMITE-M.lim))+'</b>'+(M.pct>=85?' · ⚠️ queda poco: conviene bajar un respaldo y achicar lo más grande':'')+'</div>'+
     '<div style="font-size:12px;font-weight:600;color:#6e6e73;margin-bottom:4px">Lo que más ocupa</div>'+
     '<table style="width:100%;border-collapse:collapse;font-size:12.5px">'+M.L.slice(0,12).map(function(x){ return '<tr style="border-top:1px solid #f0f0f0"><td style="padding:5px 4px">'+nom(x.k)+'</td><td style="padding:5px 4px;text-align:right;white-space:nowrap">'+mb(x.n)+'</td><td style="padding:5px 4px;width:90px"><div style="height:6px;background:#f2f2f7;border-radius:3px"><div style="height:100%;width:'+(x.n/M.tot*100)+'%;background:#b8c4d1;border-radius:3px"></div></div></td></tr>'; }).join('')+'</table>'+
     (localStorage.getItem('wms_punteras_backup')||localStorage.getItem('wms_punteras_migracion')?'<button onclick="wmsLimpiarPunteras()" style="margin-top:10px;padding:7px 12px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer;font-size:12px">🧹 Borrar restos de punteras (ya no se usan)</button>':'')+
@@ -2769,7 +3155,7 @@ if(!__BASE){
       '<button onclick="document.getElementById(\'wb-file0\').click()" style="width:100%;padding:14px;border:none;border-radius:12px;background:#0071e3;color:#fff;font-weight:700;font-size:16px;cursor:pointer">Elegir archivo base</button>'+
       '<input type="file" id="wb-file0" accept=".json,application/json" style="display:none" onchange="wmsBaseLeerArchivo(this.files[0])">'+
       '<button onclick="document.getElementById(\'wb-todo0\').click()" style="width:100%;margin-top:10px;padding:12px;border:1px solid #d2d2d7;border-radius:12px;background:#fff;font-weight:600;font-size:14px;cursor:pointer">📦 Importar TODO (mudanza)</button>'+
-      '<input type="file" id="wb-todo0" accept=".json,application/json" style="display:none" onchange="wmsImportarTodo(this.files[0])"></div>';
+      '<input type="file" id="wb-todo0" accept=".json,.gz,application/json,application/gzip" style="display:none" onchange="wmsImportarTodo(this.files[0])"></div>';
     document.body.appendChild(ov);
   });
 } else {
@@ -14713,7 +15099,7 @@ init();
 try{ migrarPunterasABloques(); }catch(e){ console.warn(e); }
 </script>
 
-<script>
+<script type="text/wms-diferido">
 if('serviceWorker' in navigator){
   const swCode = `
     const CACHE = 'wms-v1';
@@ -15023,7 +15409,7 @@ if('serviceWorker' in navigator){
   <div id="chasis-lista"></div>
 </div>
 
-<script>
+<script type="text/wms-diferido">
 
 
 
@@ -17369,7 +17755,7 @@ function candidatosParaPuntera(){ return []; }
 
 
 
-<script>
+<script type="text/wms-diferido">
 // ═══════════════════════════════════════════════════════════════
 // CHECKLIST MÁQUINAS Y CAMIONES
 // ═══════════════════════════════════════════════════════════════
@@ -19450,7 +19836,7 @@ function exportarViajesChasis(){
 
 </script>
 
-<script>
+<script type="text/wms-diferido">
 /* =====================================================================
    📷 ESCANEO DE INVENTARIO POR EAN/UPC
    - wms_ean_map   : { "0888135008050": "32209", ... }  (aprende sola)
@@ -20697,7 +21083,7 @@ details.adv.panel>summary{font-size:1rem}
 <div id="cellMenu" hidden></div>
 
 <script>
-try{if(window.parent!==window&&window.parent.localStorage){const P=window.parent;Storage.prototype.setItem=function(k,v){return P.localStorage.setItem(k,v)};Storage.prototype.removeItem=function(k){return P.localStorage.removeItem(k)}}}catch(e){}
+try{if(window.parent!==window&&window.parent.localStorage){const P=window.parent;Storage.prototype.setItem=function(k,v){return P.localStorage.setItem(k,v)};Storage.prototype.removeItem=function(k){return P.localStorage.removeItem(k)};Storage.prototype.getItem=function(k){return P.localStorage.getItem(k)}}}catch(e){}
 const KEY='wms_plano_capacidad';
 // ===== Modelo =====
 // Cada bloque tiene 3 lados a lo ancho de la nave: Norte, calle central y Sur. Cada lado es una
