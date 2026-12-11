@@ -2,6 +2,40 @@
 <html lang="es">
 <head>
 <script>
+/* ═══ WMSStore — PUERTA ÚNICA DE ALMACENAMIENTO (etapa 1) ═══════════════════
+   Es la capa de más abajo: todas las demás (sincronización, aviso de memoria
+   llena, auditoría) se apoyan en esta. Hoy guarda en localStorage igual que
+   siempre (no cambia nada); en la etapa 2 esta capa pasa a IndexedDB y el resto
+   del WMS no se entera.
+   · Claves del WMS: wms_*, grupos_*, prod_*, zf_* (menos wms_sync_*, que son
+     internas de cada equipo). Las de otras apps del mismo sitio (cac_* de la
+     Mutual, tms_* de logística) NO son del WMS: no se exportan ni se migran.
+   ═══════════════════════════════════════════════════════════════════════════ */
+window.WMSStore = (function(){
+  var LS = window.localStorage, P = Storage.prototype;
+  // Backend actual: localStorage directo (se reemplaza en la etapa 2)
+  var backend = { get:P.getItem, set:P.setItem, remove:P.removeItem, nombre:'localStorage' };
+  function esWMS(k){ k = String(k); return /^(wms_|grupos_|prod_|zf_)/.test(k) && k.indexOf('wms_sync_')!==0; }
+  function claves(){ var out = []; for(var i=0;i<LS.length;i++){ var k = LS.key(i); if(esWMS(k)) out.push(k); } return out; }
+  // Las capas de arriba toman ESTAS funciones como "lo de abajo"
+  P.getItem    = function(k){ return backend.get.call(this, k); };
+  P.setItem    = function(k, v){ return backend.set.call(this, k, v); };
+  P.removeItem = function(k){ return backend.remove.call(this, k); };
+  return {
+    version: 1,
+    backend: function(){ return backend.nombre; },
+    esWMS: esWMS,
+    claves: claves,
+    // Uso del navegador: el límite (~5 M caracteres) es uno solo para TODO el sitio
+    uso: function(){
+      var wms = 0, otras = 0;
+      for(var i=0;i<LS.length;i++){ var k = LS.key(i), n = k.length + (backend.get.call(LS,k)||'').length; if(esWMS(k)) wms += n; else otras += n; }
+      return { wms:wms, otras:otras, total:wms+otras };
+    }
+  };
+})();
+</script>
+<script>
 /* ═══ SINCRONIZACIÓN ENTRE MÁQUINAS (servidor local Halpern) ═══════════════
    Solo se activa si el WMS se abre desde el servidor local (http://IP:8080).
    Abierto desde GitHub Pages o como archivo: no hace NADA (funciona como siempre).
@@ -17,7 +51,7 @@
   var rawSet = Storage.prototype.setItem, rawRemove = Storage.prototype.removeItem;
   // Claves que son de cada equipo (no se comparten)
   var LOCALES = { wms_search_hist:1, wms_plano_vista:1, wms_base:1, wms_scan_modo:1, wms_scan_ubic:1, wms_usuario:1, wms_stock_vista:1 };
-  function sincroniza(k){ return (k.indexOf('wms_')===0 || k.indexOf('grupos_')===0) && !LOCALES[k] && k.indexOf('wms_sync_')!==0; }
+  function sincroniza(k){ return WMSStore.esWMS(k) && !LOCALES[k]; }
 
   // ¿Estamos en el servidor local? (pedido sincrónico, antes de que arranque el WMS)
   if(!/^https?:$/.test(location.protocol) || /github\.io$/i.test(location.hostname)) return;
@@ -2022,7 +2056,7 @@ function wmsExportarTodo(){
   var keys = {};
   for(var i=0;i<localStorage.length;i++){
     var k = localStorage.key(i);
-    if((k.indexOf('wms_')===0 || k.indexOf('grupos_')===0) && k.indexOf('wms_sync_')!==0) keys[k] = localStorage.getItem(k);
+    if(WMSStore.esWMS(k)) keys[k] = localStorage.getItem(k);   // incluye Productividad (prod_*) y ZF (zf_*)
   }
   var f = new Date(), pad = function(n){ return String(n).padStart(2,'0'); };
   var blob = new Blob([JSON.stringify({formato:'WMS_TODO', fecha:f.toLocaleString('es-AR'), origen:location.host, keys:keys})], {type:'application/json'});
@@ -2041,6 +2075,7 @@ var WMS_GRUPOS_DATOS = [
   ['dif',    '📊 Diferencias, inventario y escáner',              function(k){ return /^wms_(dif|inv_|scan_|ean_map)/.test(k); }],
   ['repo',   '🔄 Reposición',                                      function(k){ return /^wms_repo_/.test(k); }],
   ['rrhh',   '👥 RRHH: grupos, personal, DOTs, viajes de chasis', function(k){ return /^grupos_/.test(k) || /^wms_(personal_base|dots|viajes_chasis|checklist_)/.test(k); }],
+  ['prod',   '⏱️ Productividad (movimientos del día e historial mensual)', function(k){ return /^(prod_|zf_)/.test(k); }],
   ['otros',  '🧩 Otros (pensamiento, ajustes varios)',            function(){ return true; }]
 ];
 function wmsGrupoDe(k){ for(var i=0;i<WMS_GRUPOS_DATOS.length;i++){ if(WMS_GRUPOS_DATOS[i][2](k)) return WMS_GRUPOS_DATOS[i][0]; } return 'otros'; }
@@ -2137,6 +2172,37 @@ function wmsLimpiarPunteras(){
   if(typeof auditar==='function') auditar('Borró restos de punteras','', 'Sistema');
   showToast('🧹 Listo'); wmsVerMemoria();
 }
+// ── Pedidos de la cola que quedaron "pendientes" y nunca se mandaron a tránsito ──
+// Solo toca wms_cola_pedidos (pendiente + sin descontar + más viejo que N días).
+// El historial de tránsitos (wms_transito) NO se toca. Antes de borrar baja un
+// archivo con lo que se saca, por si hay que recuperar algo.
+var WMS_COLA_DIAS_VIEJA = 21;
+function _colaFecha(s){ var p = String(s||'').split('/'); if(p.length<3) return null; var d = new Date(+p[2], +p[1]-1, +p[0]); return isNaN(d) ? null : d; }
+function wmsColaViejos(dias){
+  var corte = new Date(); corte.setHours(0,0,0,0); corte.setDate(corte.getDate()-(dias||WMS_COLA_DIAS_VIEJA));
+  var cola = []; try{ cola = JSON.parse(localStorage.getItem('wms_cola_pedidos')||'[]'); }catch(e){}
+  var viejos = cola.filter(function(c){ var f = _colaFecha(c.fecha); return c && c.estado==='pendiente' && !c.descontado && !c.transitoId && f && f < corte; });
+  return { cola:cola, viejos:viejos, corte:corte, chars:viejos.reduce(function(a,c){ return a+JSON.stringify(c).length; },0) };
+}
+function wmsLimpiarColaVieja(){
+  var r = wmsColaViejos();
+  if(!r.viejos.length){ showToast('No hay pedidos pendientes viejos en la cola'); return; }
+  var corteTxt = r.corte.toLocaleDateString('es-AR');
+  if(!confirm('¿Sacar de la cola '+r.viejos.length+' pedido(s) que siguen "pendientes" desde antes del '+corteTxt+' y nunca se mandaron a tránsito?\n\n'+
+    'Libera ~'+(r.chars/1e6).toFixed(2)+' MB. El historial de tránsitos NO se toca.\nAntes se baja un archivo con esos pedidos.')) return;
+  var f = new Date(), pad = function(n){ return String(n).padStart(2,'0'); };
+  var blob = new Blob([JSON.stringify({formato:'WMS_COLA_LIMPIADA', fecha:f.toLocaleString('es-AR'), corte:corteTxt, pedidos:r.viejos})], {type:'application/json'});
+  var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = 'WMS_cola_limpiada_'+f.getFullYear()+'-'+pad(f.getMonth()+1)+'-'+pad(f.getDate())+'_'+pad(f.getHours())+pad(f.getMinutes())+'.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  var ids = {}; r.viejos.forEach(function(c){ ids[c.id] = 1; });
+  try{ localStorage.setItem('wms_cola_pedidos', JSON.stringify(r.cola.filter(function(c){ return !ids[c.id]; }))); }
+  catch(e){ alert('No se pudo guardar la cola: '+e.message); return; }
+  if(typeof auditar==='function') auditar('Limpió pedidos pendientes viejos de la cola', r.viejos.length+' pedidos anteriores al '+corteTxt, 'Pedidos');
+  showToast('🧹 '+r.viejos.length+' pedidos sacados de la cola');
+  try{ if(typeof renderColaPedidos==='function') renderColaPedidos(); }catch(e){}
+  wmsVerMemoria();
+}
 function wmsVerMemoria(){
   var M=wmsMemoria(), mb=function(n){ return (n/1e6).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})+' MB'; };
   var nom=function(k){ var t=(typeof AUD_KEYS!=='undefined'&&AUD_KEYS[k])||({wms_audit:'Registro de cambios',wms_base:'Archivo base',wms_errores:'Registro de errores',wms_kpi_mov:'KPI productividad'})[k]; return t?t+' <span style="color:#86868b;font-size:11px">('+k+')</span>':k; };
@@ -2149,10 +2215,12 @@ function wmsVerMemoria(){
     '<div style="display:flex;align-items:center;margin-bottom:12px"><b style="font-size:17px">💾 Memoria usada en esta PC</b><button onclick="this.closest(\'#wms-mem-modal\').remove()" style="margin-left:auto;padding:6px 12px;border:none;border-radius:8px;background:#1d1d1f;color:#fff;cursor:pointer">Cerrar</button></div>'+
     '<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span>Usado <b>'+mb(M.tot)+'</b> de ~'+mb(WMS_MEM_LIMITE)+'</span><b style="color:'+col+'">'+M.pct.toFixed(0)+'%</b></div>'+
     '<div style="height:12px;background:#f2f2f7;border-radius:6px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,M.pct)+'%;background:'+col+'"></div></div>'+
+    (function(){ var u=WMSStore.uso(); return u.otras?'<div style="font-size:12px;color:#6e6e73;margin-top:6px">WMS: <b style="color:#1d1d1f">'+mb(u.wms)+'</b> · otras apps de este sitio (Mutual, logística): <b style="color:#1d1d1f">'+mb(u.otras)+'</b> — comparten el mismo límite</div>':''; })()+
     '<div style="font-size:12px;color:#6e6e73;margin:6px 0 12px">Libre: <b style="color:#1d1d1f">'+mb(Math.max(0,WMS_MEM_LIMITE-M.tot))+'</b>'+(M.pct>=85?' · ⚠️ queda poco: conviene bajar un respaldo y achicar lo más grande':'')+'</div>'+
     '<div style="font-size:12px;font-weight:600;color:#6e6e73;margin-bottom:4px">Lo que más ocupa</div>'+
     '<table style="width:100%;border-collapse:collapse;font-size:12.5px">'+M.L.slice(0,12).map(function(x){ return '<tr style="border-top:1px solid #f0f0f0"><td style="padding:5px 4px">'+nom(x.k)+'</td><td style="padding:5px 4px;text-align:right;white-space:nowrap">'+mb(x.n)+'</td><td style="padding:5px 4px;width:90px"><div style="height:6px;background:#f2f2f7;border-radius:3px"><div style="height:100%;width:'+(x.n/M.tot*100)+'%;background:#b8c4d1;border-radius:3px"></div></div></td></tr>'; }).join('')+'</table>'+
     (localStorage.getItem('wms_punteras_backup')||localStorage.getItem('wms_punteras_migracion')?'<button onclick="wmsLimpiarPunteras()" style="margin-top:10px;padding:7px 12px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer;font-size:12px">🧹 Borrar restos de punteras (ya no se usan)</button>':'')+
+    (function(){ var r=wmsColaViejos(); return r.viejos.length?'<button onclick="wmsLimpiarColaVieja()" style="margin-top:10px;margin-left:6px;padding:7px 12px;border:1px solid #d2d2d7;border-radius:8px;background:#fff;cursor:pointer;font-size:12px">🧹 Sacar '+r.viejos.length+' pedidos pendientes viejos de la cola (~'+(r.chars/1e6).toFixed(2)+' MB)</button>':''; })()+
     '<div style="font-size:11px;color:#86868b;margin-top:10px">El límite es del navegador, por sitio y por PC. Con el servidor instalado, los datos quedan además guardados en la PC servidor.</div></div>';
   document.body.appendChild(bg);
 }
